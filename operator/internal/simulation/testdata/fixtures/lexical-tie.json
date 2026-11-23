@@ -1,0 +1,71 @@
+{
+  "name": "lexical-tie",
+  "description": "Three GPUs tie at 71 on gpu-node-2 and gpu-node-10. Node names and UUIDs are compared as strings, not numbers.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [
+    {
+      "name": "gpu-node-1",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-2",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 71.0}}
+      ]
+    },
+    {
+      "name": "gpu-node-3",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-4",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-5",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-6",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-7",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-8",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-9",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.5}}
+      ]
+    },
+    {
+      "name": "gpu-node-10",
+      "note": "ties are broken by string order: gpu-node-10 < gpu-node-2 and GPU-10 < GPU-9",
+      "gpus": [
+        {"uuid": "GPU-9", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 71.0}},
+        {"uuid": "GPU-10", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 71.0}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "gpu-node-10", "selectedGPU": "GPU-10", "score": 71.0}
+}

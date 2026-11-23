@@ -1,0 +1,8 @@
+{
+  "name": "empty-cluster",
+  "description": "No GPU samples at all. Found=false, not an error.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [],
+  "expect": {"found": false}
+}

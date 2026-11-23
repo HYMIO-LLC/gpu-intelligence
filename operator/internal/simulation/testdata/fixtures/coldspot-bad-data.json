@@ -1,0 +1,54 @@
+{
+  "name": "coldspot-bad-data",
+  "description": "The coolest and idlest GPUs all report bad data (stale, missing, future, NaN, Inf, out of range, zero timestamp, duplicate, empty identity). A moderately busy GPU with clean data must win.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [
+    {
+      "name": "",
+      "note": "sample with no Node identity",
+      "gpus": [
+        {"uuid": "GPU-x-0", "note": "empty Node name", "temperatureCelsius": {"value": 25, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "InvalidIdentity"}}
+      ]
+    },
+    {
+      "name": "cold-node-1",
+      "note": "idle and coldest, but every sample is unusable",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 30, "age": "5m"}, "utilizationPercent": {"value": 0, "age": "5m"}, "expect": {"reason": "StaleTelemetry"}},
+        {"uuid": "GPU-1", "note": "temperature reading missing", "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}},
+        {"uuid": "GPU-2", "temperatureCelsius": {"value": 28, "age": "-30s"}, "utilizationPercent": {"value": 2, "age": "-30s"}, "expect": {"reason": "FutureTelemetry"}},
+        {"uuid": "GPU-3", "temperatureCelsius": {"value": 31, "age": "15s"}, "utilizationPercent": {"value": "NaN", "age": "15s"}, "expect": {"reason": "InvalidTelemetry"}}
+      ]
+    },
+    {
+      "name": "cold-node-2",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": "+Inf", "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "InvalidTelemetry"}},
+        {"uuid": "GPU-1", "note": "utilization above 100 percent", "temperatureCelsius": {"value": 33, "age": "15s"}, "utilizationPercent": {"value": 120, "age": "15s"}, "expect": {"reason": "InvalidTelemetry"}},
+        {"uuid": "GPU-2", "note": "negative memory reading rejects the sample although memory is optional", "temperatureCelsius": {"value": 32, "age": "15s"}, "utilizationPercent": {"value": 1, "age": "15s"}, "memoryUsedMiB": {"value": -1, "age": "15s"}, "expect": {"reason": "InvalidTelemetry"}},
+        {"uuid": "GPU-3", "note": "zero temperature timestamp", "temperatureCelsius": {"value": 30, "observedAt": "0001-01-01T00:00:00Z"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "InvalidTelemetry"}}
+      ]
+    },
+    {
+      "name": "cold-node-3",
+      "gpus": [
+        {"uuid": "GPU-0", "note": "first copy", "temperatureCelsius": {"value": 29, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "DuplicateGPU"}},
+        {"uuid": "GPU-0", "note": "second copy with a different age", "temperatureCelsius": {"value": 29, "age": "1m"}, "utilizationPercent": {"value": 0, "age": "1m"}, "expect": {"reason": "DuplicateGPU"}},
+        {"uuid": "", "note": "empty GPU UUID", "temperatureCelsius": {"value": 27, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "InvalidIdentity"}},
+        {"uuid": "GPU-1", "note": "temperature fresh, utilization stale", "temperatureCelsius": {"value": 35, "age": "10s"}, "utilizationPercent": {"value": 5, "age": "3m"}, "expect": {"reason": "StaleTelemetry"}}
+      ]
+    },
+    {
+      "name": "warm-node-1",
+      "note": "clean telemetry, moderately busy",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 58, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "memoryUsedMiB": {"value": 32768, "age": "15s"}, "expect": {"score": 50.25}},
+        {"uuid": "GPU-1", "temperatureCelsius": {"value": 62, "age": "15s"}, "utilizationPercent": {"value": 55, "age": "15s"}, "memoryUsedMiB": {"value": 49152, "age": "15s"}, "expect": {"score": 38.25}},
+        {"uuid": "GPU-2", "temperatureCelsius": {"value": 54, "age": "15s"}, "utilizationPercent": {"value": 35, "age": "15s"}, "memoryUsedMiB": {"value": 24576, "age": "15s"}, "expect": {"score": 55.25}},
+        {"uuid": "GPU-3", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 60, "age": "15s"}, "memoryUsedMiB": {"value": 57344, "age": "15s"}, "expect": {"score": 39.25}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "warm-node-1", "selectedGPU": "GPU-2", "score": 55.25}
+}

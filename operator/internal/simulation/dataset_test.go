@@ -1,0 +1,233 @@
+package simulation
+
+import (
+	"cmp"
+	"math"
+	"math/rand/v2"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
+)
+
+// scoreTolerance absorbs float rounding between hand-written expected
+// scores and the engine. Ranking itself is exact inside the engine.
+const scoreTolerance = 1e-9
+
+// shufflesPerFixture is the number of seeded input permutations each
+// bundled fixture is evaluated under.
+const shufflesPerFixture = 200
+
+func loadBundledFixtures(t *testing.T) []Fixture {
+	t.Helper()
+
+	paths, err := filepath.Glob(filepath.Join("testdata", "fixtures", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("no fixtures found in testdata/fixtures")
+	}
+
+	fixtures := make([]Fixture, 0, len(paths))
+	for _, p := range paths {
+		f, err := Load(p)
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if want := strings.TrimSuffix(filepath.Base(p), ".json"); f.Name != want {
+			t.Fatalf("%s: fixture name %q must match the file name %q", p, f.Name, want)
+		}
+		fixtures = append(fixtures, f)
+	}
+	return fixtures
+}
+
+// TestBundledFixtures checks every expectation written in each fixture
+// against the real Filter and Select.
+func TestBundledFixtures(t *testing.T) {
+	for _, f := range loadBundledFixtures(t) {
+		t.Run(f.Name, func(t *testing.T) {
+			candidates := f.Candidates()
+			req := f.SchedulingRequest()
+
+			var wantEligible []string
+			wantScores := map[string]float64{}
+			var wantRejections []scheduling.Rejection
+			for _, n := range f.Nodes {
+				for _, g := range n.GPUs {
+					if g.Expect.Score != nil {
+						id := n.Name + "/" + g.UUID
+						wantEligible = append(wantEligible, id)
+						wantScores[id] = *g.Expect.Score
+						continue
+					}
+					wantRejections = append(wantRejections, scheduling.Rejection{
+						NodeName: n.Name, GPUUUID: g.UUID, Reason: g.Expect.Reason,
+					})
+				}
+			}
+			slices.Sort(wantEligible)
+			slices.SortFunc(wantRejections, compareRejections)
+
+			filtered, err := scheduling.Filter(candidates, req, f.EvaluatedAt)
+			if err != nil {
+				t.Fatalf("Filter() unexpected error: %v", err)
+			}
+
+			var gotEligible []string
+			for _, c := range filtered.Eligible {
+				s := c.Sample
+				id := s.NodeName + "/" + s.GPUUUID
+				gotEligible = append(gotEligible, id)
+
+				got := scheduling.Score(
+					s.TemperatureCelsius.Value,
+					s.UtilizationPercent.Value,
+					req.MaxTemperatureCelsius,
+				)
+				if want, ok := wantScores[id]; ok && math.Abs(got-want) > scoreTolerance {
+					t.Errorf("score(%s) = %v, want %v", id, got, want)
+				}
+			}
+			if !slices.Equal(gotEligible, wantEligible) {
+				t.Errorf("Eligible =\n%v\nwant\n%v", gotEligible, wantEligible)
+			}
+			if !slices.Equal(filtered.Rejections, wantRejections) {
+				t.Errorf("Rejections =\n%+v\nwant\n%+v", filtered.Rejections, wantRejections)
+			}
+
+			got, err := scheduling.NewEngine().Select(candidates, req, f.EvaluatedAt)
+			if err != nil {
+				t.Fatalf("Select() unexpected error: %v", err)
+			}
+			want := f.Expect
+			if got.Found != want.Found ||
+				got.SelectedNode != want.SelectedNode ||
+				got.SelectedGPU != want.SelectedGPU ||
+				math.Abs(got.Score-want.Score) > scoreTolerance {
+				t.Errorf("Select() = {Found:%v %s/%s Score:%v}, want {Found:%v %s/%s Score:%v}",
+					got.Found, got.SelectedNode, got.SelectedGPU, got.Score,
+					want.Found, want.SelectedNode, want.SelectedGPU, want.Score)
+			}
+			if !slices.Equal(got.Rejections, wantRejections) {
+				t.Errorf("Decision.Rejections =\n%+v\nwant\n%+v", got.Rejections, wantRejections)
+			}
+		})
+	}
+}
+
+// TestBundledFixturesInputOrderIndependent re-evaluates every fixture
+// under seeded shuffles of its candidates.
+func TestBundledFixturesInputOrderIndependent(t *testing.T) {
+	engine := scheduling.NewEngine()
+
+	for i, f := range loadBundledFixtures(t) {
+		t.Run(f.Name, func(t *testing.T) {
+			req := f.SchedulingRequest()
+			want, err := engine.Select(f.Candidates(), req, f.EvaluatedAt)
+			if err != nil {
+				t.Fatalf("Select() unexpected error: %v", err)
+			}
+
+			rng := rand.New(rand.NewPCG(uint64(i), 7))
+			candidates := f.Candidates()
+			for range shufflesPerFixture {
+				rng.Shuffle(len(candidates), func(a, b int) {
+					candidates[a], candidates[b] = candidates[b], candidates[a]
+				})
+				got, err := engine.Select(candidates, req, f.EvaluatedAt)
+				if err != nil {
+					t.Fatalf("Select() unexpected error: %v", err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("shuffled Select() = %+v, want %+v", got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestBundledFixturesCoverage keeps the dataset honest: removing a
+// fixture must not silently drop a scenario class.
+func TestBundledFixturesCoverage(t *testing.T) {
+	reasons := map[string]bool{}
+	var (
+		notFound, emptyCluster, singleNode, manyNodes bool
+		exactTie, absoluteTime, futureAge, nonFinite  bool
+		missingMemory, ageAtLimit                     bool
+	)
+
+	for _, f := range loadBundledFixtures(t) {
+		maxAge := f.Request.MaxTelemetryAge
+		var top []float64
+		gpus := 0
+
+		for _, n := range f.Nodes {
+			for _, g := range n.GPUs {
+				gpus++
+				if g.Expect.Reason != "" {
+					reasons[g.Expect.Reason] = true
+				} else {
+					top = append(top, *g.Expect.Score)
+					if g.MemoryUsedMiB == nil {
+						missingMemory = true
+					}
+				}
+
+				for _, r := range []*Reading{g.TemperatureCelsius, g.UtilizationPercent, g.MemoryUsedMiB} {
+					if r == nil {
+						continue
+					}
+					v := float64(*r.Value)
+					nonFinite = nonFinite || math.IsNaN(v) || math.IsInf(v, 0)
+					absoluteTime = absoluteTime || r.ObservedAt != nil
+					futureAge = futureAge || (r.Age != nil && *r.Age < 0)
+					ageAtLimit = ageAtLimit || (r.Age != nil && *r.Age == maxAge && g.Expect.Score != nil)
+				}
+			}
+		}
+
+		notFound = notFound || !f.Expect.Found
+		emptyCluster = emptyCluster || gpus == 0
+		singleNode = singleNode || len(f.Nodes) == 1
+		manyNodes = manyNodes || len(f.Nodes) >= 6
+
+		slices.SortFunc(top, func(a, b float64) int { return cmp.Compare(b, a) })
+		exactTie = exactTie || (len(top) >= 2 && top[0] == top[1])
+	}
+
+	for _, r := range knownReasons {
+		if !reasons[r] {
+			t.Errorf("no bundled fixture expects rejection reason %s", r)
+		}
+	}
+
+	for name, covered := range map[string]bool{
+		"Found=false":                 notFound,
+		"empty cluster":               emptyCluster,
+		"single Node":                 singleNode,
+		"six or more Nodes":           manyNodes,
+		"exact tie for the top score": exactTie,
+		"absolute observedAt":         absoluteTime,
+		"negative age":                futureAge,
+		"NaN or Inf value":            nonFinite,
+		"eligible without memory":     missingMemory,
+		"eligible at the age limit":   ageAtLimit,
+	} {
+		if !covered {
+			t.Errorf("no bundled fixture covers: %s", name)
+		}
+	}
+}
+
+func compareRejections(a, b scheduling.Rejection) int {
+	return cmp.Or(
+		cmp.Compare(a.NodeName, b.NodeName),
+		cmp.Compare(a.GPUUUID, b.GPUUUID),
+		cmp.Compare(a.Reason, b.Reason),
+	)
+}
