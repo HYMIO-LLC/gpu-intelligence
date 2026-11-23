@@ -201,7 +201,8 @@ headroom = clamp(100 × (maxTemp − temp) / maxTemp, 0, 100)
 ```
 
 Both terms are clamped to `[0, 100]`, so a score is always
-finite and within `[0, 100]`. Higher is better.
+finite and within `[0, 100]`. Higher is better. The result is
+rounded to 1e-6 (added in Day 5, see Review below).
 
 Example values with `MaxTemperatureCelsius = 80`:
 
@@ -223,7 +224,8 @@ candidates and keeps the highest score:
 
 - Scores are compared exactly, with no epsilon, which keeps
   the ordering transitive. Equal scores are broken by
-  NodeName, then GPUUUID, ascending.
+  NodeName, then GPUUUID, ascending. Because `Score()` rounds
+  to 1e-6, mathematically equal scores are bit-identical.
 - `Rejections` lists only candidates removed by Filter.
   Eligible GPUs that lose on score are not listed.
 - An invalid request returns a zero `Decision` and an error.
@@ -303,3 +305,132 @@ go test -race ./internal/scheduling -count=1
 go test ./internal/scheduling -run Simulation -v   # Day 4 only
 make test                                    # full suite
 ```
+
+## Review — Week 6 Day 5
+
+Scope: `internal/scheduling` (types, filter, scoring, engine and
+all tests), reviewed against the contracts above. Boundary
+behavior was checked with throwaway probes, which were not kept.
+The fix below has permanent regression tests.
+
+### Fixed: float rounding bypassed the tie-break
+
+With integer inputs and `MaxTemperatureCelsius = 80`, every exact
+score is a multiple of 1/40. On the 0–80 °C × 0–90 % grid, 263
+pairs of mathematically equal scores were not bit-identical in
+float64. For those pairs, rounding error chose the winner, and the
+documented NodeName/GPUUUID tie-break never ran.
+
+Example: 58 °C / 10 % and 30 °C / 25 % both score exactly 71.25,
+but the first one computed as `71.249999999999986`. With the first
+GPU on `node-a` and the second on `node-b`, `node-b` won.
+
+Fix: `Score()` rounds its result to 1e-6
+(`math.Round(score*1e6) / 1e6`).
+
+- Each score is rounded on its own, so the ordering stays
+  transitive. An epsilon comparison between pairs would not be.
+- Exact multiples such as 71.25 or 62.125 are unchanged. No
+  existing expected value, example output or fixture changed.
+- Results stay finite and within `[0, 100]`.
+- Two genuinely different scores less than 1e-6 apart may now tie.
+  This is far below any meaningful difference in GPU load.
+
+Regression tests:
+
+| Test | Proves |
+|---|---|
+| `TestScoreEqualInputsCompareEqual` | All 8,181 integer (temp, util) inputs: equal exact scores give identical float64 values |
+| `TestSelectRoundingTieUsesNodeName` | The 71.25 example above selects `node-a` |
+
+Both failed before the fix and pass after it.
+
+### Confirmed, no change
+
+| Boundary | Behavior |
+|---|---|
+| `now` is the zero time | Every reading is in the future → `FutureTelemetry` (fail closed) |
+| Very old or far-future timestamps | `time.Sub` saturates, which still gives Stale or Future |
+| Values exactly at limits, age exactly at limit | Eligible |
+| Temperature below 0 °C | Eligible; headroom clamps to 100 |
+| Score of 0 | Still selectable when it is the only eligible GPU |
+| Concurrent `Select` calls | Stateless; `-race` clean |
+
+### Open questions for review (behavior unchanged)
+
+1. **Same GPU UUID on two Nodes.** Treated as two GPUs (from
+   Day 4). Physical UUIDs are globally unique, so rejecting it
+   is safer before real telemetry is connected. This would change
+   the Filter contract.
+2. **Whitespace-only identity.** `" "` passes the non-empty
+   check. Kubernetes Node names cannot contain spaces, but a
+   Prometheus label can. Options: trim, or reject as
+   `InvalidIdentity`.
+3. **Physically implausible temperature.** `Sample.Validate()`
+   accepts anything ≥ −273.15 °C, so −273.15 °C is eligible with
+   maximum headroom. A plausibility range belongs in the
+   telemetry contract and also affects `GPUHealthPolicy`.
+4. **Memory freshness.** An invalid `MemoryUsedMiB` rejects a
+   candidate, but a stale or future-dated memory reading does not.
+   This is acceptable while memory is unused. Week 8 must decide
+   it before memory is used for capacity.
+
+## Week 6 Delivery Summary
+
+Goal: a standalone, fail-closed GPU scheduling decision engine
+(v0.1) that returns recommendations only.
+
+| Day | Date | Deliverable | Commit |
+|---|---|---|---|
+| 1 | 11/16 | Architecture, API contract, `types.go` | `ea4cea6` |
+| 2 | 11/17 | `Request.Validate`, `Filter`, 8 rejection reasons | `bae95df` |
+| 3 | 11/18 | `Score`, `DefaultEngine.Select`, examples | `bae95df` |
+| 4 | 11/19 | Multi-node simulation and reference-model tests | `52f3b49` |
+| 5 | 11/20 (done 11/23) | Review, rounding tie-break fix, this summary | this commit |
+
+Days 2 and 3 were committed together.
+
+### Delivered
+
+- `scheduling.Engine` / `DefaultEngine`: Filter → Score →
+  deterministic selection. Rejections carry one reason each.
+- Fail closed: missing, invalid, stale, future-dated, duplicate
+  and badly identified telemetry is never selected.
+- Deterministic: the same inputs give the same Decision for any
+  input order, and ties are broken by name.
+- No dependency on controller-runtime, no Kubernetes side effects,
+  no cluster changes during Week 6.
+
+### Test Record (11/23)
+
+| Command | Result |
+|---|---|
+| `gofmt -l internal/scheduling` | no output |
+| `go test ./internal/scheduling -count=1 -cover` | PASS, 100.0% statements, 23 top-level tests / 108 incl. subtests |
+| `go test -race ./internal/scheduling -count=1` | PASS |
+| `go test ./internal/scheduling -run Example -v` | PASS, demo output unchanged |
+| `golangci-lint run ./internal/scheduling/...` | 0 issues |
+| `make test` | PASS for every package |
+| `make lint` | **FAIL, 72 issues, all in older code**: controller 40, telemetry 26, mock-dcgm-exporter 6. None in `internal/scheduling` or `internal/simulation`. Same count as at Day 3 |
+
+### Demo
+
+```sh
+cd operator
+go test ./internal/scheduling -run Example -v      # 4 narrated scenarios
+go test ./internal/scheduling -run Simulation -v   # 4-node, 17-entry cluster
+```
+
+The Example prints, for each scenario, the selected GPU with its
+score and every rejected GPU with its reason (hot spot vs. cold
+spot, stale idle GPU, name tie-break, nothing eligible).
+
+### Known Limitations Carried Into Week 7+
+
+- Single-GPU requests only; no multi-GPU placement.
+- No memory-capacity model (Week 8).
+- No reservation, so concurrent decisions can pick the same GPU.
+- Scoring weights are an unvalidated heuristic.
+- Rejections do not explain why an eligible GPU lost
+  (Week 7 explainability).
+- The 72 pre-existing lint issues block a green `make lint`.

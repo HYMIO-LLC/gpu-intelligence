@@ -12,6 +12,13 @@ const (
 	TemperatureHeadroomWeight = 0.3
 )
 
+// scoreScale sets score precision to 1e-6 points. Rounding to a fixed
+// grid removes floating-point noise, so mathematically equal scores
+// are bit-identical and fall through to the NodeName/GPUUUID
+// tie-break. Each score is rounded on its own, so the ordering stays
+// transitive, unlike an epsilon comparison.
+const scoreScale = 1e6
+
 // Score rates one GPU for a single-GPU workload. Higher is better.
 //
 //	score    = 0.7 × (100 − utilizationPercent)
@@ -20,7 +27,8 @@ const (
 //
 // Inputs are expected to come from a candidate that passed Filter.
 // Both terms are clamped to [0, 100], so the result is always finite
-// and within [0, 100]. Non-finite inputs or a non-positive
+// and within [0, 100]. The result is rounded to 1e-6 so that equal
+// scores compare equal. Non-finite inputs or a non-positive
 // maxTemperatureCelsius score 0, the lowest possible value.
 func Score(
 	temperatureCelsius float64,
@@ -41,7 +49,8 @@ func Score(
 		100,
 	)
 
-	return UtilizationWeight*idle + TemperatureHeadroomWeight*headroom
+	score := UtilizationWeight*idle + TemperatureHeadroomWeight*headroom
+	return math.Round(score*scoreScale) / scoreScale
 }
 
 // scoreCandidate scores a candidate that has passed Filter.

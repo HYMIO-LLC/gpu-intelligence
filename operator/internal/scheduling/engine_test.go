@@ -275,3 +275,24 @@ func forEachPermutation(cs []Candidate, fn func([]Candidate)) {
 	}
 	generate(len(a))
 }
+
+func TestSelectRoundingTieUsesNodeName(t *testing.T) {
+	// Both scores are exactly 71.25:
+	//   0.7 × 90 + 0.3 × 27.5 = 71.25   (58 °C, 10 %)
+	//   0.7 × 75 + 0.3 × 62.5 = 71.25   (30 °C, 25 %)
+	// Unrounded float arithmetic gives 71.249999999999986 for the
+	// first, which would let node-b win without a tie-break.
+	candidates := []Candidate{
+		gpu(nodeA, gpu1, 58, 10),
+		gpu(nodeB, gpu1, 30, 25),
+	}
+
+	got, err := NewEngine().Select(candidates, validRequest(), testNow)
+	if err != nil {
+		t.Fatalf("Select() unexpected error: %v", err)
+	}
+	if got.SelectedNode != nodeA || got.Score != 71.25 {
+		t.Fatalf("Select() = %s/%s score %.17g, want node-a/GPU-1 with exactly 71.25",
+			got.SelectedNode, got.SelectedGPU, got.Score)
+	}
+}

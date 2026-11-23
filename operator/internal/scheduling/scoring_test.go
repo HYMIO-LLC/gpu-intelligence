@@ -62,3 +62,28 @@ func TestScoreMonotonic(t *testing.T) {
 		}
 	}
 }
+
+// TestScoreEqualInputsCompareEqual checks that mathematically equal
+// scores are bit-identical, so they reach the NodeName/GPUUUID
+// tie-break instead of being ordered by floating-point rounding.
+//
+// With integer inputs and maxTemp = 80 every exact score is a multiple
+// of 1/40, so equal multiples must produce equal float64 values.
+func TestScoreEqualInputsCompareEqual(t *testing.T) {
+	const maxTemp = 80
+
+	byExact := map[int]float64{}
+	for temp := 0; temp <= maxTemp; temp++ {
+		for util := 0; util <= 100; util++ {
+			// 40 × score = 28 × (100 − util) + 15 × (80 − temp), exactly.
+			exact := 28*(100-util) + 15*(maxTemp-temp)
+			got := Score(float64(temp), float64(util), maxTemp)
+
+			if prev, ok := byExact[exact]; ok && prev != got {
+				t.Fatalf("Score(%d, %d) = %.17g, want %.17g (same exact score %d/40)",
+					temp, util, got, prev, exact)
+			}
+			byExact[exact] = got
+		}
+	}
+}
