@@ -1,0 +1,21 @@
+Fixture:   single-node
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+Selected kind-worker/GPU-2 with score 50.500; 4 of 8 candidates eligible, 4 rejected. It leads kind-worker/GPU-7 (49.475) by 1.025.
+
+Eligible (4):
+  RANK  NODE         GPU    SCORE   TEMP °C  UTIL %  NOTE
+  1     kind-worker  GPU-2  50.500  48       45      selected
+  2     kind-worker  GPU-7  49.475  47       47
+  3     kind-worker  GPU-5  42.375  51       55
+  4     kind-worker  GPU-0  39.250  50       60
+
+Rejected (4):
+  NODE         GPU    REASON               DETAIL
+  kind-worker  GPU-1  StaleTelemetry       temperature is 3m0s old, limit 2m0s
+  kind-worker  GPU-3  TemperatureExceeded  temperature 83 °C exceeds limit 80 °C
+  kind-worker  GPU-4  UtilizationExceeded  utilization 91 % exceeds limit 90 %
+  kind-worker  GPU-6  MissingTelemetry     no temperature or utilization reading
+
+Expectations: PASS

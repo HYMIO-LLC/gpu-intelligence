@@ -1,0 +1,362 @@
+package simulation
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
+)
+
+// Report explains one scheduling decision on a fixture.
+//
+// Ranking and Rejected together list every candidate exactly once.
+// Reasons come from scheduling.Filter; Detail strings only describe
+// the values behind a reason and never decide it.
+type Report struct {
+	Fixture     string         `json:"fixture"`
+	EvaluatedAt time.Time      `json:"evaluatedAt"`
+	Request     Request        `json:"request"`
+	Candidates  int            `json:"candidates"`
+	Found       bool           `json:"found"`
+	Selected    *RankedGPU     `json:"selected,omitempty"`
+	Summary     string         `json:"summary"`
+	Ranking     []RankedGPU    `json:"ranking"`
+	Rejected    []RejectedGPU  `json:"rejected"`
+	Reasons     map[string]int `json:"reasons"`
+	Expectation Expectation    `json:"expectation"`
+}
+
+// RankedGPU is an eligible GPU. Rank 1 is the engine's selection.
+// TiedWithPrevious means the score equals the previous rank, so the
+// order between them comes from the NodeName/GPUUUID tie-break.
+type RankedGPU struct {
+	Rank               int     `json:"rank"`
+	NodeName           string  `json:"nodeName"`
+	GPUUUID            string  `json:"gpuUUID"`
+	Score              float64 `json:"score"`
+	TemperatureCelsius float64 `json:"temperatureCelsius"`
+	UtilizationPercent float64 `json:"utilizationPercent"`
+	TiedWithPrevious   bool    `json:"tiedWithPrevious,omitempty"`
+}
+
+// RejectedGPU is a candidate removed by Filter.
+type RejectedGPU struct {
+	NodeName string `json:"nodeName"`
+	GPUUUID  string `json:"gpuUUID"`
+	Reason   string `json:"reason"`
+	Detail   string `json:"detail"`
+}
+
+// Expectation compares the report with the fixture's expect fields.
+type Expectation struct {
+	Passed     bool     `json:"passed"`
+	Mismatches []string `json:"mismatches,omitempty"`
+}
+
+// Run evaluates the fixture with engine and explains the decision.
+//
+// The ranking is rebuilt from scheduling.Filter and scheduling.Score.
+// If it disagrees with the engine's Decision, Run returns an error
+// rather than an explanation that does not match the real result.
+func Run(f Fixture, engine scheduling.Engine) (Report, error) {
+	candidates := f.Candidates()
+	req := f.SchedulingRequest()
+
+	decision, err := engine.Select(candidates, req, f.EvaluatedAt)
+	if err != nil {
+		return Report{}, fmt.Errorf("select failed: %w", err)
+	}
+	filtered, err := scheduling.Filter(candidates, req, f.EvaluatedAt)
+	if err != nil {
+		return Report{}, fmt.Errorf("filter failed: %w", err)
+	}
+
+	r := Report{
+		Fixture:     f.Name,
+		EvaluatedAt: f.EvaluatedAt,
+		Request:     f.Request,
+		Candidates:  len(candidates),
+		Found:       decision.Found,
+		Ranking:     rank(filtered.Eligible, req),
+		Rejected:    explainRejections(decision.Rejections, candidates, req, f.EvaluatedAt),
+		Reasons:     map[string]int{},
+	}
+	for _, rej := range r.Rejected {
+		r.Reasons[rej.Reason]++
+	}
+
+	if err := checkConsistent(decision, filtered, r.Ranking); err != nil {
+		return Report{}, err
+	}
+	if r.Found {
+		r.Selected = &r.Ranking[0]
+	}
+	r.Summary = summarize(r)
+	r.Expectation = f.check(r)
+	return r, nil
+}
+
+// rank orders eligible GPUs the way DefaultEngine does: score
+// descending, then NodeName, then GPUUUID.
+func rank(eligible []scheduling.Candidate, req scheduling.Request) []RankedGPU {
+	ranking := make([]RankedGPU, 0, len(eligible))
+	for _, c := range eligible {
+		s := c.Sample
+		ranking = append(ranking, RankedGPU{
+			NodeName:           s.NodeName,
+			GPUUUID:            s.GPUUUID,
+			TemperatureCelsius: s.TemperatureCelsius.Value,
+			UtilizationPercent: s.UtilizationPercent.Value,
+			Score: scheduling.Score(
+				s.TemperatureCelsius.Value,
+				s.UtilizationPercent.Value,
+				req.MaxTemperatureCelsius,
+			),
+		})
+	}
+
+	slices.SortStableFunc(ranking, func(a, b RankedGPU) int {
+		return cmp.Or(
+			cmp.Compare(b.Score, a.Score),
+			cmp.Compare(a.NodeName, b.NodeName),
+			cmp.Compare(a.GPUUUID, b.GPUUUID),
+		)
+	})
+	for i := range ranking {
+		ranking[i].Rank = i + 1
+		ranking[i].TiedWithPrevious = i > 0 && ranking[i].Score == ranking[i-1].Score
+	}
+	return ranking
+}
+
+func checkConsistent(
+	d scheduling.Decision,
+	filtered scheduling.FilterResult,
+	ranking []RankedGPU,
+) error {
+	if d.Found != (len(ranking) > 0) {
+		return fmt.Errorf(
+			"engine decision disagrees with ranking: Found=%v with %d eligible GPUs",
+			d.Found,
+			len(ranking),
+		)
+	}
+	if d.Found {
+		top := ranking[0]
+		if d.SelectedNode != top.NodeName || d.SelectedGPU != top.GPUUUID || d.Score != top.Score {
+			return fmt.Errorf(
+				"engine decision disagrees with ranking: selected %s/%s (%v), ranking starts with %s/%s (%v)",
+				d.SelectedNode, d.SelectedGPU, d.Score,
+				top.NodeName, top.GPUUUID, top.Score,
+			)
+		}
+	}
+	if !slices.Equal(d.Rejections, filtered.Rejections) {
+		return fmt.Errorf("engine rejections disagree with Filter")
+	}
+	return nil
+}
+
+func summarize(r Report) string {
+	if !r.Found {
+		if r.Candidates == 0 {
+			return "No eligible GPU: the fixture has no candidates."
+		}
+		return fmt.Sprintf(
+			"No eligible GPU: all %d candidates rejected (%s).",
+			r.Candidates,
+			formatReasons(r.Reasons),
+		)
+	}
+
+	sel := r.Ranking[0]
+	var b strings.Builder
+	fmt.Fprintf(&b, "Selected %s/%s with score %.3f; %d of %d candidates eligible, %d rejected.",
+		sel.NodeName, sel.GPUUUID, sel.Score, len(r.Ranking), r.Candidates, len(r.Rejected))
+
+	switch {
+	case len(r.Ranking) == 1:
+		b.WriteString(" It was the only eligible GPU.")
+	case r.Ranking[1].TiedWithPrevious:
+		tied := 1
+		for _, g := range r.Ranking[1:] {
+			if !g.TiedWithPrevious {
+				break
+			}
+			tied++
+		}
+		fmt.Fprintf(&b, " %d GPUs tie at %.3f; the tie-break (NodeName, then GPUUUID) chose it.",
+			tied, sel.Score)
+	default:
+		next := r.Ranking[1]
+		fmt.Fprintf(&b, " It leads %s/%s (%.3f) by %.3f.",
+			next.NodeName, next.GPUUUID, next.Score, sel.Score-next.Score)
+	}
+	return b.String()
+}
+
+// formatReasons renders reason counts in Filter check order.
+func formatReasons(counts map[string]int) string {
+	var parts []string
+	for _, reason := range knownReasons {
+		if n := counts[reason]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", reason, n))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func explainRejections(
+	rejections []scheduling.Rejection,
+	candidates []scheduling.Candidate,
+	req scheduling.Request,
+	now time.Time,
+) []RejectedGPU {
+	type gpuKey struct{ node, gpu string }
+	samples := map[gpuKey][]telemetry.Sample{}
+	for _, c := range candidates {
+		k := gpuKey{c.Sample.NodeName, c.Sample.GPUUUID}
+		samples[k] = append(samples[k], c.Sample)
+	}
+
+	out := make([]RejectedGPU, 0, len(rejections))
+	for _, rej := range rejections {
+		group := samples[gpuKey{rej.NodeName, rej.GPUUUID}]
+		out = append(out, RejectedGPU{
+			NodeName: rej.NodeName,
+			GPUUUID:  rej.GPUUUID,
+			Reason:   rej.Reason,
+			Detail:   rejectionDetail(group[0], rej.Reason, len(group), req, now),
+		})
+	}
+	return out
+}
+
+// rejectionDetail describes the values behind a Filter reason.
+// copies is the number of samples sharing the GPU identity.
+func rejectionDetail(
+	s telemetry.Sample,
+	reason string,
+	copies int,
+	req scheduling.Request,
+	now time.Time,
+) string {
+	switch reason {
+	case scheduling.ReasonInvalidIdentity:
+		var missing []string
+		if s.NodeName == "" {
+			missing = append(missing, "Node name")
+		}
+		if s.GPUUUID == "" {
+			missing = append(missing, "GPU UUID")
+		}
+		return "empty " + strings.Join(missing, " and ")
+
+	case scheduling.ReasonDuplicateGPU:
+		return fmt.Sprintf("%d samples reported for the same Node and GPU UUID", copies)
+
+	case scheduling.ReasonMissingTelemetry:
+		var missing []string
+		if s.TemperatureCelsius == nil {
+			missing = append(missing, "temperature")
+		}
+		if s.UtilizationPercent == nil {
+			missing = append(missing, "utilization")
+		}
+		return "no " + strings.Join(missing, " or ") + " reading"
+
+	case scheduling.ReasonInvalidTelemetry:
+		if err := s.Validate(); err != nil {
+			return err.Error()
+		}
+
+	case scheduling.ReasonFutureTelemetry, scheduling.ReasonStaleTelemetry:
+		// Same order as Filter: temperature, then utilization.
+		for _, m := range []struct {
+			name    string
+			reading *telemetry.Reading
+		}{
+			{"temperature", s.TemperatureCelsius},
+			{"utilization", s.UtilizationPercent},
+		} {
+			age := now.Sub(m.reading.ObservedAt)
+			if age < 0 {
+				return fmt.Sprintf("%s observed %v in the future", m.name, -age)
+			}
+			if age > req.MaxTelemetryAge {
+				return fmt.Sprintf("%s is %v old, limit %v", m.name, age, req.MaxTelemetryAge)
+			}
+		}
+
+	case scheduling.ReasonTemperatureExceeded:
+		return fmt.Sprintf("temperature %g °C exceeds limit %g °C",
+			s.TemperatureCelsius.Value, req.MaxTemperatureCelsius)
+
+	case scheduling.ReasonUtilizationExceeded:
+		return fmt.Sprintf("utilization %g %% exceeds limit %g %%",
+			s.UtilizationPercent.Value, req.MaxUtilizationPercent)
+	}
+	return ""
+}
+
+// check compares the report with the fixture's expectations.
+// Scores are compared at the engine's 1e-6 resolution.
+func (f Fixture) check(r Report) Expectation {
+	var want, got []string
+	for _, n := range f.Nodes {
+		for _, g := range n.GPUs {
+			want = append(want, outcomeKey(n.Name, g.UUID, g.Expect.Reason, g.Expect.Score))
+		}
+	}
+	for _, g := range r.Ranking {
+		got = append(got, outcomeKey(g.NodeName, g.GPUUUID, "", &g.Score))
+	}
+	for _, g := range r.Rejected {
+		got = append(got, outcomeKey(g.NodeName, g.GPUUUID, g.Reason, nil))
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+
+	var e Expectation
+	for _, w := range want {
+		if i := slices.Index(got, w); i >= 0 {
+			got = slices.Delete(got, i, i+1)
+			continue
+		}
+		e.Mismatches = append(e.Mismatches, "expected but not produced: "+w)
+	}
+	for _, g := range got {
+		e.Mismatches = append(e.Mismatches, "produced but not expected: "+g)
+	}
+
+	wantDecision := decisionKey(f.Expect.Found, f.Expect.SelectedNode, f.Expect.SelectedGPU, f.Expect.Score)
+	gotDecision := decisionKey(false, "", "", 0)
+	if r.Selected != nil {
+		gotDecision = decisionKey(true, r.Selected.NodeName, r.Selected.GPUUUID, r.Selected.Score)
+	}
+	if wantDecision != gotDecision {
+		e.Mismatches = append(e.Mismatches,
+			fmt.Sprintf("decision: got %s, want %s", gotDecision, wantDecision))
+	}
+
+	e.Passed = len(e.Mismatches) == 0
+	return e
+}
+
+func outcomeKey(node, gpu, reason string, score *float64) string {
+	if score != nil {
+		return fmt.Sprintf("%s/%s eligible score=%.6f", node, gpu, *score)
+	}
+	return fmt.Sprintf("%s/%s rejected %s", node, gpu, reason)
+}
+
+func decisionKey(found bool, node, gpu string, score float64) string {
+	if !found {
+		return "no selection"
+	}
+	return fmt.Sprintf("%s/%s score=%.6f", node, gpu, score)
+}

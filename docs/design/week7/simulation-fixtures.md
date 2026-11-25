@@ -244,3 +244,167 @@ go test -race ./internal/simulation ./internal/scheduling -count=1
 bin/golangci-lint run ./internal/simulation/...   # 0 issues
 make test                                         # full suite
 ```
+
+## Simulation Runner — Week 7 Day 2
+
+Goal: run Filter and ranking on a fixture and explain the decision:
+what was selected, what was rejected, why, and with which scores.
+
+| Item | Location |
+|---|---|
+| Runner and expectation check | `operator/internal/simulation/runner.go` |
+| Text and JSON rendering | `operator/internal/simulation/report.go` |
+| Runner tests | `operator/internal/simulation/runner_test.go` |
+| Golden reports | `operator/internal/simulation/testdata/reports/` |
+| CLI | `operator/cmd/scheduling-sim/` |
+
+The `scheduling` package API is unchanged.
+
+### `Run(fixture, engine)`
+
+1. Calls `engine.Select` for the real decision.
+2. Calls `scheduling.Filter` and `scheduling.Score` to rank every
+   eligible GPU: score descending, then NodeName, then GPUUUID,
+   the same order as `DefaultEngine`.
+3. Checks that the ranking reproduces the engine's decision:
+   same `Found`, same winner and score at rank 1, and identical
+   rejections. If not, `Run` returns an error instead of an
+   explanation that does not match the real result.
+4. Adds a detail string to every rejection, a one-line summary,
+   reason counts, and the expectation check.
+
+`Run` returns an error for an invalid request or an engine error.
+A fixture that misses its expectations is not an error; it is
+reported in `Expectation`.
+
+### Report
+
+| Field | Meaning |
+|---|---|
+| `candidates` | Number of input samples |
+| `found`, `selected` | Engine decision; `selected` equals `ranking[0]` |
+| `summary` | One sentence: winner, eligible/rejected counts, and either the margin over rank 2, the size of the tie, or "only eligible GPU". With no winner: reason counts |
+| `ranking[]` | Every eligible GPU: rank, score, temperature, utilization, `tiedWithPrevious` |
+| `rejected[]` | Every rejected candidate: reason from Filter plus `detail` |
+| `reasons` | Count per rejection reason |
+| `expectation` | `passed` and a list of mismatches against the fixture |
+
+`ranking` and `rejected` together list every candidate exactly
+once. Losing eligible GPUs appear in `ranking`, not in
+`rejected`, so `Decision.Rejections` keeps its Week 6 meaning.
+
+### Rejection Details
+
+The reason always comes from `Filter`. The detail only describes
+the values behind it.
+
+| Reason | Example detail |
+|---|---|
+| `InvalidIdentity` | `empty Node name`, `empty GPU UUID` |
+| `DuplicateGPU` | `2 samples reported for the same Node and GPU UUID` |
+| `MissingTelemetry` | `no temperature reading`, `no temperature or utilization reading` |
+| `InvalidTelemetry` | The `telemetry.Sample.Validate()` message, e.g. `invalid utilization value` |
+| `FutureTelemetry` | `temperature observed 30s in the future` |
+| `StaleTelemetry` | `utilization is 3m0s old, limit 2m0s` |
+| `TemperatureExceeded` | `temperature 88 °C exceeds limit 80 °C` |
+| `UtilizationExceeded` | `utilization 97 % exceeds limit 90 %` |
+
+Freshness details check temperature, then utilization, which is
+the same order as Filter, so the detail names the reading that
+failed.
+
+No detail mentions memory capacity. `memoryUsedMiB` only appears
+when its value is invalid.
+
+### Expectation Check
+
+Each GPU's expected outcome and the produced outcome are compared
+as multisets of `node/gpu eligible score=…` or
+`node/gpu rejected <Reason>`, so duplicate copies are counted.
+Scores are compared at 6 decimals, the engine's score resolution.
+The decision is compared separately. Every mismatch is listed as
+`expected but not produced`, `produced but not expected` or
+`decision: got …, want …`.
+
+`TestBundledFixtures` (Day 1) stays independent of the runner, so
+a bug in the runner's check cannot hide a fixture error.
+
+### CLI
+
+```sh
+cd operator
+go run ./cmd/scheduling-sim internal/simulation/testdata/fixtures/*.json
+go run ./cmd/scheduling-sim -format json internal/simulation/testdata/fixtures/hotspot-rack.json
+```
+
+- `-format text` (default) or `json`. JSON prints one object per
+  fixture, concatenated.
+- Exit code 0: all fixtures passed their expectations. 1: at
+  least one mismatch. 2: usage, load or engine error.
+- Reads local files only. No Kubernetes, Prometheus, reservation
+  or Pod binding. Not built into the manager image.
+
+Excerpt (`hotspot-rack`):
+
+```
+Selected rack-c-node-2/GPU-c2-0 with score 71.000; 16 of 24 candidates eligible, 8 rejected. It leads rack-c-node-2/GPU-c2-2 (67.125) by 3.875.
+
+Eligible (16):
+  RANK  NODE           GPU       SCORE   TEMP °C  UTIL %  NOTE
+  1     rack-c-node-2  GPU-c2-0  71.000  40       20      selected
+  2     rack-c-node-2  GPU-c2-2  67.125  41       25
+  ...
+  7     rack-a-node-2  GPU-a2-2  52.875  79       25
+  ...
+
+Rejected (8):
+  NODE           GPU       REASON               DETAIL
+  rack-a-node-1  GPU-a1-0  TemperatureExceeded  temperature 91 °C exceeds limit 80 °C
+  ...
+```
+
+Observation for the Day 5 bias review: `GPU-a2-2` sits in the
+rack whose cooling failed, at 79 °C, but ranks 7th of 16, above
+cooler GPUs on rack B. Temperature carries 30 % of the score and
+gives no penalty below the limit. Phase 1 scoring looks at each
+GPU in isolation and does not consider the Node or rack.
+
+### Golden Reports
+
+`testdata/reports/<fixture>.txt` holds the text report for every
+bundled fixture, and `telemetry-gaps.json` pins the JSON field
+names. After an intended change:
+
+```sh
+go test ./internal/simulation -run TestRunGoldenReports -update
+git diff internal/simulation/testdata/reports   # review before committing
+```
+
+### Tests
+
+| Test | What it proves |
+|---|---|
+| `TestRunBundledFixtures` | Every fixture passes its expectations; ranking + rejected = candidates; ranks are 1..n and sorted; ties flagged exactly when scores are equal; every rejection has a detail; `selected` = rank 1 |
+| `TestRunGoldenReports` | Text report for all 7 fixtures and JSON for one match the reviewed files |
+| `TestWriteJSONRoundTrip` | JSON decodes back to the same report; durations are strings |
+| `TestRunSummary` | The "only eligible GPU" summary |
+| `TestRejectionDetail` | Detail text for every reason, including which reading a freshness detail names |
+| `TestRunExpectationMismatches` | A wrong score, a wrong reason and a wrong winner are each listed, and the text report shows `FAIL (5)` |
+| `TestRunRejectsInconsistentEngine` | Engine error, wrong `Found`, wrong winner, wrong score and wrong rejections all make `Run` fail |
+| `TestRunInvalidRequest` | Invalid request fails in Select, and in Filter if an engine ignores it |
+| `cmd/scheduling-sim` `TestRun`, `TestRunJSON` | Exit codes 0/1/2, several fixtures, help, unknown flag/format, missing file, JSON stream |
+
+## Verification — Week 7 Day 2
+
+```sh
+cd operator
+gofmt -l internal/simulation cmd/scheduling-sim   # no output
+go test ./internal/simulation ./cmd/scheduling-sim -count=1 -cover
+                                     # 98.4% and 87.5% statements
+go test -race ./internal/simulation ./cmd/scheduling-sim ./internal/scheduling -count=1
+bin/golangci-lint run ./internal/simulation/... ./cmd/scheduling-sim/... ./internal/scheduling/...
+                                     # 0 issues
+go run ./cmd/scheduling-sim internal/simulation/testdata/fixtures/*.json
+                                     # 7 × Expectations: PASS, exit 0
+make test                            # full suite
+```

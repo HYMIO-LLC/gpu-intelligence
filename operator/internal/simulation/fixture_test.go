@@ -14,6 +14,11 @@ import (
 
 var testNow = time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 
+const (
+	testNodeA = "node-a"
+	testGPU0  = "GPU-0"
+)
+
 // validFixtureJSON is the smallest well-formed fixture. Tests derive
 // invalid variants by replacing one fragment.
 const validFixtureJSON = `{
@@ -270,7 +275,7 @@ func TestCandidates(t *testing.T) {
 	// File order is preserved; Filter is responsible for sorting.
 	first, second := got[0].Sample, got[1].Sample
 	if first.NodeName != "node-b" || first.GPUUUID != "GPU-1" ||
-		second.NodeName != "node-a" || second.GPUUUID != "GPU-0" {
+		second.NodeName != testNodeA || second.GPUUUID != testGPU0 {
 		t.Fatalf("Candidates() order = %s/%s, %s/%s",
 			first.NodeName, first.GPUUUID, second.NodeName, second.GPUUUID)
 	}

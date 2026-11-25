@@ -1,0 +1,30 @@
+Fixture:   coldspot-bad-data
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+Selected warm-node-1/GPU-2 with score 55.250; 4 of 17 candidates eligible, 13 rejected. It leads warm-node-1/GPU-0 (50.250) by 5.000.
+
+Eligible (4):
+  RANK  NODE         GPU    SCORE   TEMP °C  UTIL %  NOTE
+  1     warm-node-1  GPU-2  55.250  54       35      selected
+  2     warm-node-1  GPU-0  50.250  58       40
+  3     warm-node-1  GPU-3  39.250  50       60
+  4     warm-node-1  GPU-1  38.250  62       55
+
+Rejected (13):
+  NODE         GPU      REASON            DETAIL
+  ""           GPU-x-0  InvalidIdentity   empty Node name
+  cold-node-1  GPU-0    StaleTelemetry    temperature is 5m0s old, limit 2m0s
+  cold-node-1  GPU-1    MissingTelemetry  no temperature reading
+  cold-node-1  GPU-2    FutureTelemetry   temperature observed 30s in the future
+  cold-node-1  GPU-3    InvalidTelemetry  invalid utilization value
+  cold-node-2  GPU-0    InvalidTelemetry  invalid temperature value
+  cold-node-2  GPU-1    InvalidTelemetry  invalid utilization value
+  cold-node-2  GPU-2    InvalidTelemetry  invalid memory used value
+  cold-node-2  GPU-3    InvalidTelemetry  temperature timestamp is required
+  cold-node-3  ""       InvalidIdentity   empty GPU UUID
+  cold-node-3  GPU-0    DuplicateGPU      2 samples reported for the same Node and GPU UUID
+  cold-node-3  GPU-0    DuplicateGPU      2 samples reported for the same Node and GPU UUID
+  cold-node-3  GPU-1    StaleTelemetry    utilization is 3m0s old, limit 2m0s
+
+Expectations: PASS

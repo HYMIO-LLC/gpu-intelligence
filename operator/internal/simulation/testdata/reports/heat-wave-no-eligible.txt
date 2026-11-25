@@ -1,0 +1,20 @@
+Fixture:   heat-wave-no-eligible
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+No eligible GPU: all 8 candidates rejected (MissingTelemetry 1, StaleTelemetry 1, TemperatureExceeded 5, UtilizationExceeded 1).
+
+Eligible (0):
+
+Rejected (8):
+  NODE       GPU    REASON               DETAIL
+  hw-node-1  GPU-0  TemperatureExceeded  temperature 86 °C exceeds limit 80 °C
+  hw-node-1  GPU-1  TemperatureExceeded  temperature 90 °C exceeds limit 80 °C
+  hw-node-1  GPU-2  TemperatureExceeded  temperature 81 °C exceeds limit 80 °C
+  hw-node-1  GPU-3  UtilizationExceeded  utilization 95 % exceeds limit 90 %
+  hw-node-2  GPU-0  TemperatureExceeded  temperature 84 °C exceeds limit 80 °C
+  hw-node-2  GPU-1  StaleTelemetry       temperature is 10m0s old, limit 2m0s
+  hw-node-2  GPU-2  MissingTelemetry     no temperature reading
+  hw-node-2  GPU-3  TemperatureExceeded  temperature 92 °C exceeds limit 80 °C
+
+Expectations: PASS
