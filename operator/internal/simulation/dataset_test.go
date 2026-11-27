@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
 )
@@ -160,6 +161,7 @@ func TestBundledFixturesCoverage(t *testing.T) {
 		exactTie, absoluteTime, futureAge, nonFinite  bool
 		missingMemory, ageAtLimit                     bool
 	)
+	conflicts := map[string]bool{}
 
 	for _, f := range loadBundledFixtures(t) {
 		maxAge := f.Request.MaxTelemetryAge
@@ -189,6 +191,10 @@ func TestBundledFixturesCoverage(t *testing.T) {
 					ageAtLimit = ageAtLimit || (r.Age != nil && *r.Age == maxAge && g.Expect.Score != nil)
 				}
 			}
+		}
+
+		for name, ok := range conflictClasses(f) {
+			conflicts[name] = conflicts[name] || ok
 		}
 
 		notFound = notFound || !f.Expect.Found
@@ -222,6 +228,76 @@ func TestBundledFixturesCoverage(t *testing.T) {
 			t.Errorf("no bundled fixture covers: %s", name)
 		}
 	}
+	for _, name := range []string{
+		"identical duplicate copies",
+		"conflicting duplicate copies",
+		"three or more copies",
+		"same UUID on two Nodes",
+		"repeated Node entry",
+		"eligible with readings 1m+ apart",
+	} {
+		if !conflicts[name] {
+			t.Errorf("no bundled fixture covers conflict: %s", name)
+		}
+	}
+}
+
+// conflictClasses reports which Week 7 Day 3 conflict cases f contains.
+func conflictClasses(f Fixture) map[string]bool {
+	type gpuKey struct{ node, gpu string }
+	copies := map[gpuKey][]GPU{}
+	nodesByUUID := map[string]map[string]bool{}
+	nodeEntries := map[string]int{}
+	classes := map[string]bool{}
+
+	for _, n := range f.Nodes {
+		nodeEntries[n.Name]++
+		for _, g := range n.GPUs {
+			k := gpuKey{n.Name, g.UUID}
+			copies[k] = append(copies[k], g)
+			if nodesByUUID[g.UUID] == nil {
+				nodesByUUID[g.UUID] = map[string]bool{}
+			}
+			nodesByUUID[g.UUID][n.Name] = true
+
+			if g.Expect.Score != nil && g.TemperatureCelsius != nil && g.UtilizationPercent != nil &&
+				g.TemperatureCelsius.Age != nil && g.UtilizationPercent.Age != nil {
+				skew := *g.TemperatureCelsius.Age - *g.UtilizationPercent.Age
+				if skew < 0 {
+					skew = -skew
+				}
+				classes["eligible with readings 1m+ apart"] = classes["eligible with readings 1m+ apart"] ||
+					skew >= Duration(time.Minute)
+			}
+		}
+	}
+
+	for k, gs := range copies {
+		if k.node == "" || k.gpu == "" || len(gs) < 2 {
+			continue
+		}
+		classes["three or more copies"] = classes["three or more copies"] || len(gs) >= 3
+		identical := true
+		for _, g := range gs[1:] {
+			a, b := g, gs[0]
+			a.Note, b.Note = "", ""
+			identical = identical && reflect.DeepEqual(a, b)
+		}
+		if identical {
+			classes["identical duplicate copies"] = true
+		} else {
+			classes["conflicting duplicate copies"] = true
+		}
+	}
+	for uuid, nodes := range nodesByUUID {
+		if uuid != "" && len(nodes) >= 2 {
+			classes["same UUID on two Nodes"] = true
+		}
+	}
+	for name, n := range nodeEntries {
+		classes["repeated Node entry"] = classes["repeated Node entry"] || (name != "" && n >= 2)
+	}
+	return classes
 }
 
 func compareRejections(a, b scheduling.Rejection) int {

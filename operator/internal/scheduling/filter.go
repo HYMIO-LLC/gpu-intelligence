@@ -90,6 +90,9 @@ type FilterResult struct {
 //  1. Identity: NodeName and GPUUUID are non-empty.
 //  2. Uniqueness: every copy of a duplicated (NodeName, GPUUUID)
 //     is rejected, because conflicting snapshots cannot be trusted.
+//     Identical copies are rejected too. The same GPUUUID on two
+//     different Nodes counts as two GPUs (to be revisited with the
+//     Node/GPU identity mapping in Week 9).
 //  3. Required readings: temperature and utilization are present.
 //  4. Validity: telemetry.Sample.Validate passes (finite values,
 //     physical ranges, non-zero timestamps).

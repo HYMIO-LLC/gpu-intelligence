@@ -147,6 +147,7 @@ All fixtures use `evaluatedAt = 2026-10-29T12:00:00Z`.
 | `lexical-tie` | 10 | 11 | 80 °C / 90 % / 2m | Three-way tie at 71 | `gpu-node-10/GPU-10`, 71.000 |
 | `single-node` | 1 | 8 | 80 °C / 90 % / 2m | kind-sized cluster | `kind-worker/GPU-2`, 50.500 |
 | `empty-cluster` | 0 | 0 | 80 °C / 90 % / 2m | No samples | `Found=false` |
+| `conflicting-samples` (Day 3) | 3 | 17 | 80 °C / 90 % / 2m | Duplicate copies, timestamp conflicts, shared UUID | `dup-node-3/GPU-3a`, 71.000 |
 
 ### Hot spot: `hotspot-rack`
 
@@ -229,8 +230,8 @@ expected value.
   requests means separate fixtures, or the Day 2 runner.
 - No memory-capacity fields. `memoryUsedMiB` is carried through
   but never treated as free capacity (Week 8).
-- The same UUID on two Nodes is not bundled, because it is still
-  an open review question from Week 6 Day 4.
+- The same UUID on two Nodes was not bundled on Day 1. Day 3
+  settled the policy and added it in `conflicting-samples`.
 - Fixtures do not record per-candidate explanations beyond the
   rejection reason and score. Day 2 adds runner output.
 
@@ -407,4 +408,87 @@ bin/golangci-lint run ./internal/simulation/... ./cmd/scheduling-sim/... ./inter
 go run ./cmd/scheduling-sim internal/simulation/testdata/fixtures/*.json
                                      # 7 × Expectations: PASS, exit 0
 make test                            # full suite
+```
+
+## Conflict Policy — Week 7 Day 3
+
+Goal: write down how conflicting or repeated telemetry is handled,
+and prove the result does not depend on input order.
+
+Decisions (reviewed 11/26):
+
+1. The same GPU UUID on two Nodes stays two GPUs for now. It is
+   revisited in Week 9 Day 1 with the Node/GPU identity mapping.
+2. Exact duplicate samples are rejected like conflicting ones.
+3. No extra limit on the gap between reading timestamps.
+
+No Filter or Request contract changed. Only the Filter doc comment
+now states rules 1 and 2.
+
+### Policy
+
+| Conflict | Result | Why |
+|---|---|---|
+| Same (Node, UUID) twice, identical values and timestamps | Every copy `DuplicateGPU` | An exact repeat points to a broken pipeline. Merging would hide it |
+| Same (Node, UUID), different values or ages | Every copy `DuplicateGPU` | Neither copy can be trusted. "Freshest wins" would turn a data bug into a placement |
+| Three or more copies | Every copy `DuplicateGPU` | Same rule; detail shows the count |
+| Duplicate that also has another defect | `DuplicateGPU` | Uniqueness is check 2, before telemetry checks |
+| Duplicate with an empty Node name or UUID | `InvalidIdentity` | Identity is check 1 |
+| Same UUID on two different Nodes | Two independent GPUs | **Known risk.** Physical UUIDs are globally unique, so this is most likely bad data. Deferred to Week 9 |
+| Temperature and utilization observed at different times | Each reading is checked on its own against `MaxTelemetryAge` | The gap can never exceed `MaxTelemetryAge`. No new Request field |
+| One reading fresh, the other stale or future | Rejected by the failing reading | Temperature is checked before utilization |
+| Old or future `memoryUsedMiB` timestamp | Not checked | Memory is unused. Must be decided in Week 8 |
+| Input order: candidates, Nodes, GPUs, duplicate copies | No effect on the Decision or the report | Filter sorts; ranking and tie-break are by score, then names |
+| One Node split over several entries in a fixture | Allowed; entries are concatenated | Lets fixtures express any interleaving |
+
+### Fixture: `conflicting-samples`
+
+| Node | GPU | Case | Result |
+|---|---|---|---|
+| dup-node-1 | GPU-1a ×2 | Identical copies | `DuplicateGPU` ×2 |
+| dup-node-1 | GPU-1b ×2 | Fresh idle copy and 5m-old copy | `DuplicateGPU` ×2 |
+| dup-node-1 | GPU-1c ×3 | Triplicate, one copy missing temperature | `DuplicateGPU` ×3 |
+| dup-node-1 | GPU-1d | Clean | 53.250 |
+| dup-node-1 (2nd entry) | GPU-1e | Same Node, separate entry | 60.250 |
+| dup-node-2 | GPU-shared | UUID also on dup-node-3 | 42.500 |
+| dup-node-3 | GPU-shared | UUID also on dup-node-2 | 42.500 (loses tie-break) |
+| dup-node-2 | GPU-2a | Readings 110s apart, both within 2m | 66.750 |
+| dup-node-2 | GPU-2b | Temperature 1m59s, utilization 2m1s | `StaleTelemetry` (utilization) |
+| dup-node-2 | GPU-2c | Temperature 1s in the future | `FutureTelemetry` |
+| dup-node-3 | GPU-3a | Clean | **selected, 71.000** |
+| dup-node-3 | GPU-3b | Memory reading 1h old | 61.000 |
+| dup-node-3 | GPU-3c | Both readings exactly 2m old | 54.875 |
+
+The winner is not involved in any conflict, so a Week 9 change to
+the shared-UUID rule only changes the two `GPU-shared` rows.
+
+### Tests
+
+| Test | What it proves |
+|---|---|
+| `TestRunInputOrderIndependent` | For every fixture: identity, reverse and 200 seeded shuffles, each with every GPU as its own Node entry, give a deeply equal `Report` and byte-identical text report |
+| `TestDuplicateConflictsAllPermutations` | All 40,320 orders of the 8 duplicate-heavy samples on dup-node-1 give the same report |
+| `TestBundledFixturesCoverage` | Now also requires identical copies, conflicting copies, 3+ copies, a UUID on two Nodes, a repeated Node entry, and an eligible GPU whose readings are 1m+ apart |
+| Week 6 `TestSimulationInputOrderIndependent`, `TestSelectOrderIndependent` | Unchanged and passing (engine-level permutations) |
+
+The permutation tests compare the whole report, including rejection
+details, not only the Decision.
+
+A deliberate mutation checked that they can fail: the duplicate
+detail was changed to include the first copy's timestamp in input
+order, and `TestRunInputOrderIndependent` failed for
+`coldspot-bad-data` and `conflicting-samples`. The mutation was
+reverted.
+
+While writing the fixture, the golden test also caught a wrong
+hand-computed score (44 °C / 10 % is 76.5, not 69.5).
+
+## Verification — Week 7 Day 3
+
+```sh
+cd operator
+go test ./internal/simulation -run 'Order|Permutation|Bundled|Coverage' -count=1 -v
+go test ./internal/simulation ./internal/scheduling ./cmd/scheduling-sim -count=1 -cover
+go test -race ./internal/simulation ./internal/scheduling ./cmd/scheduling-sim -count=1
+make test
 ```
