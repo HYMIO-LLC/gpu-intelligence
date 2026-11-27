@@ -12,6 +12,8 @@ import (
 
 var fixtureDir = filepath.Join("..", "..", "internal", "simulation", "testdata", "fixtures")
 
+const formatFlag = "-format"
+
 func fixture(name string) string {
 	return filepath.Join(fixtureDir, name+".json")
 }
@@ -75,7 +77,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "unknown format",
-			args:       []string{"-format", "yaml", fixture("single-node")},
+			args:       []string{formatFlag, "yaml", fixture("single-node")},
 			wantCode:   exitError,
 			wantStderr: `unknown format "yaml"`,
 		},
@@ -123,7 +125,7 @@ func TestRun(t *testing.T) {
 func TestRunJSON(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run(
-		[]string{"-format", "json", fixture("hotspot-rack"), fixture("heat-wave-no-eligible")},
+		[]string{formatFlag, "json", fixture("hotspot-rack"), fixture("heat-wave-no-eligible")},
 		&stdout,
 		&stderr,
 	)
@@ -155,5 +157,40 @@ func TestRunJSON(t *testing.T) {
 		got[0].Fixture != "hotspot-rack" || !got[0].Found || !got[0].Expectation.Passed ||
 		got[1].Fixture != "heat-wave-no-eligible" || got[1].Found || !got[1].Expectation.Passed {
 		t.Fatalf("JSON reports = %+v", got)
+	}
+}
+
+func TestRunLog(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run(
+		[]string{formatFlag, "log", fixture("hotspot-rack"), fixture("telemetry-outage")},
+		&stdout,
+		&stderr,
+	)
+	if code != exitPass {
+		t.Fatalf("run() = %d, stderr:\n%s", code, stderr.String())
+	}
+
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d log lines, want 2:\n%s", len(lines), stdout.String())
+	}
+
+	var first, second map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &second); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := first["time"]; ok {
+		t.Fatalf("log line must not contain a time field: %s", lines[0])
+	}
+	if first["msg"] != "GPU scheduling decision" || first["selectedGPU"] != "GPU-c2-0" ||
+		first["expectationPassed"] != true {
+		t.Fatalf("first line = %v", first)
+	}
+	if second["found"] != false || second["noSelectionCause"] != "TelemetryUnavailable" {
+		t.Fatalf("second line = %v", second)
 	}
 }

@@ -1,0 +1,23 @@
+{
+  "name": "clock-behind",
+  "description": "The evaluator clock is behind the exporters, so every reading looks future-dated. Found=false with cause TelemetryUnavailable instead of trusting the data.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [
+    {
+      "name": "skew-node-1",
+      "gpus": [
+        {"uuid": "GPU-s1-0", "note": "half a second ahead", "temperatureCelsius": {"value": 40, "age": "-500ms"}, "utilizationPercent": {"value": 20, "age": "-500ms"}, "expect": {"reason": "FutureTelemetry"}},
+        {"uuid": "GPU-s1-1", "temperatureCelsius": {"value": 45, "age": "-5s"}, "utilizationPercent": {"value": 10, "age": "-5s"}, "expect": {"reason": "FutureTelemetry"}}
+      ]
+    },
+    {
+      "name": "skew-node-2",
+      "gpus": [
+        {"uuid": "GPU-s2-0", "temperatureCelsius": {"value": 38, "age": "-20s"}, "utilizationPercent": {"value": 0, "age": "-20s"}, "expect": {"reason": "FutureTelemetry"}},
+        {"uuid": "GPU-s2-1", "note": "only the temperature reading is ahead", "temperatureCelsius": {"value": 50, "age": "-1ms"}, "utilizationPercent": {"value": 30, "age": "10s"}, "expect": {"reason": "FutureTelemetry"}}
+      ]
+    }
+  ],
+  "expect": {"found": false}
+}

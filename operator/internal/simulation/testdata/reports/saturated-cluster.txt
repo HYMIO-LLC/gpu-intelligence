@@ -1,0 +1,21 @@
+Fixture:   saturated-cluster
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+No eligible GPU: all 8 candidates rejected (TemperatureExceeded 4, UtilizationExceeded 4).
+No-selection cause: LimitsExceeded
+
+Eligible (0):
+
+Rejected (8):
+  NODE         GPU       REASON               DETAIL
+  busy-node-1  GPU-b1-0  UtilizationExceeded  utilization 92 % exceeds limit 90 %
+  busy-node-1  GPU-b1-1  UtilizationExceeded  utilization 100 % exceeds limit 90 %
+  busy-node-1  GPU-b1-2  UtilizationExceeded  utilization 95 % exceeds limit 90 %
+  busy-node-1  GPU-b1-3  UtilizationExceeded  utilization 90.5 % exceeds limit 90 %
+  busy-node-2  GPU-b2-0  TemperatureExceeded  temperature 81 °C exceeds limit 80 °C
+  busy-node-2  GPU-b2-1  TemperatureExceeded  temperature 88 °C exceeds limit 80 °C
+  busy-node-2  GPU-b2-2  TemperatureExceeded  temperature 84 °C exceeds limit 80 °C
+  busy-node-2  GPU-b2-3  TemperatureExceeded  temperature 80.5 °C exceeds limit 80 °C
+
+Expectations: PASS

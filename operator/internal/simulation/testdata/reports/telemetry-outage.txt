@@ -1,0 +1,23 @@
+Fixture:   telemetry-outage
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+No eligible GPU: all 10 candidates rejected (MissingTelemetry 6, StaleTelemetry 4).
+No-selection cause: TelemetryUnavailable
+
+Eligible (0):
+
+Rejected (10):
+  NODE           GPU       REASON            DETAIL
+  outage-node-1  GPU-o1-0  MissingTelemetry  no temperature or utilization reading
+  outage-node-1  GPU-o1-1  MissingTelemetry  no temperature or utilization reading
+  outage-node-1  GPU-o1-2  MissingTelemetry  no temperature or utilization reading
+  outage-node-1  GPU-o1-3  MissingTelemetry  no temperature or utilization reading
+  outage-node-2  GPU-o2-0  StaleTelemetry    temperature is 15m0s old, limit 2m0s
+  outage-node-2  GPU-o2-1  StaleTelemetry    temperature is 15m0s old, limit 2m0s
+  outage-node-2  GPU-o2-2  StaleTelemetry    temperature is 15m0s old, limit 2m0s
+  outage-node-2  GPU-o2-3  StaleTelemetry    temperature is 15m0s old, limit 2m0s
+  outage-node-3  GPU-o3-0  MissingTelemetry  no temperature reading
+  outage-node-3  GPU-o3-1  MissingTelemetry  no temperature reading
+
+Expectations: PASS

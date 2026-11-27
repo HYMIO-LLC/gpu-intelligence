@@ -1,0 +1,29 @@
+{
+  "name": "saturated-cluster",
+  "description": "Clean, fresh telemetry, but every GPU is over a limit. Found=false with cause LimitsExceeded: the cluster is genuinely full.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [
+    {
+      "name": "busy-node-1",
+      "note": "training job on every GPU",
+      "gpus": [
+        {"uuid": "GPU-b1-0", "temperatureCelsius": {"value": 62, "age": "15s"}, "utilizationPercent": {"value": 92, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}},
+        {"uuid": "GPU-b1-1", "temperatureCelsius": {"value": 70, "age": "15s"}, "utilizationPercent": {"value": 100, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}},
+        {"uuid": "GPU-b1-2", "temperatureCelsius": {"value": 75, "age": "15s"}, "utilizationPercent": {"value": 95, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}},
+        {"uuid": "GPU-b1-3", "note": "half a percent over the limit", "temperatureCelsius": {"value": 68, "age": "15s"}, "utilizationPercent": {"value": 90.5, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}}
+      ]
+    },
+    {
+      "name": "busy-node-2",
+      "note": "hot node",
+      "gpus": [
+        {"uuid": "GPU-b2-0", "temperatureCelsius": {"value": 81, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-b2-1", "note": "over both limits; temperature is checked first", "temperatureCelsius": {"value": 88, "age": "15s"}, "utilizationPercent": {"value": 95, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-b2-2", "temperatureCelsius": {"value": 84, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-b2-3", "temperatureCelsius": {"value": 80.5, "age": "15s"}, "utilizationPercent": {"value": 70, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}}
+      ]
+    }
+  ],
+  "expect": {"found": false}
+}

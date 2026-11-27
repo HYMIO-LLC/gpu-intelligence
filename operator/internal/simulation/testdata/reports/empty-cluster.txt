@@ -3,6 +3,7 @@ Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s
 
 No eligible GPU: the fixture has no candidates.
+No-selection cause: NoCandidates
 
 Eligible (0):
 

@@ -1,0 +1,37 @@
+{
+  "name": "telemetry-outage",
+  "description": "Telemetry failure, not a busy cluster: one exporter is down, one is stuck on old values, one lost its temperature field. Found=false with cause TelemetryUnavailable.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [
+    {
+      "name": "outage-node-1",
+      "note": "exporter down: no readings",
+      "gpus": [
+        {"uuid": "GPU-o1-0", "expect": {"reason": "MissingTelemetry"}},
+        {"uuid": "GPU-o1-1", "expect": {"reason": "MissingTelemetry"}},
+        {"uuid": "GPU-o1-2", "expect": {"reason": "MissingTelemetry"}},
+        {"uuid": "GPU-o1-3", "expect": {"reason": "MissingTelemetry"}}
+      ]
+    },
+    {
+      "name": "outage-node-2",
+      "note": "exporter stuck: last values are 15 minutes old and look idle",
+      "gpus": [
+        {"uuid": "GPU-o2-0", "temperatureCelsius": {"value": 35, "age": "15m"}, "utilizationPercent": {"value": 0, "age": "15m"}, "expect": {"reason": "StaleTelemetry"}},
+        {"uuid": "GPU-o2-1", "temperatureCelsius": {"value": 36, "age": "15m"}, "utilizationPercent": {"value": 5, "age": "15m"}, "expect": {"reason": "StaleTelemetry"}},
+        {"uuid": "GPU-o2-2", "temperatureCelsius": {"value": 37, "age": "15m"}, "utilizationPercent": {"value": 10, "age": "15m"}, "expect": {"reason": "StaleTelemetry"}},
+        {"uuid": "GPU-o2-3", "temperatureCelsius": {"value": 38, "age": "15m"}, "utilizationPercent": {"value": 15, "age": "15m"}, "expect": {"reason": "StaleTelemetry"}}
+      ]
+    },
+    {
+      "name": "outage-node-3",
+      "note": "temperature metric missing from the exporter",
+      "gpus": [
+        {"uuid": "GPU-o3-0", "utilizationPercent": {"value": 10, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}},
+        {"uuid": "GPU-o3-1", "utilizationPercent": {"value": 10, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}}
+      ]
+    }
+  ],
+  "expect": {"found": false}
+}

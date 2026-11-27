@@ -1,0 +1,17 @@
+Fixture:   clock-behind
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+No eligible GPU: all 4 candidates rejected (FutureTelemetry 4).
+No-selection cause: TelemetryUnavailable
+
+Eligible (0):
+
+Rejected (4):
+  NODE         GPU       REASON           DETAIL
+  skew-node-1  GPU-s1-0  FutureTelemetry  temperature observed 500ms in the future
+  skew-node-1  GPU-s1-1  FutureTelemetry  temperature observed 5s in the future
+  skew-node-2  GPU-s2-0  FutureTelemetry  temperature observed 20s in the future
+  skew-node-2  GPU-s2-1  FutureTelemetry  temperature observed 1ms in the future
+
+Expectations: PASS

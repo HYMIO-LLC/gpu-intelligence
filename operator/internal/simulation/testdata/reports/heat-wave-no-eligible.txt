@@ -3,6 +3,7 @@ Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s
 
 No eligible GPU: all 8 candidates rejected (MissingTelemetry 1, StaleTelemetry 1, TemperatureExceeded 5, UtilizationExceeded 1).
+No-selection cause: Mixed
 
 Eligible (0):
 

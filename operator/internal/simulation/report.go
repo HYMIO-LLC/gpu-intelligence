@@ -36,6 +36,9 @@ func WriteText(w io.Writer, r Report) error {
 		r.Request.MaxUtilizationPercent,
 		time.Duration(r.Request.MaxTelemetryAge))
 	fmt.Fprintf(&b, "\n%s\n", r.Summary)
+	if r.NoSelectionCause != "" {
+		fmt.Fprintf(&b, "No-selection cause: %s\n", r.NoSelectionCause)
+	}
 
 	fmt.Fprintf(&b, "\nEligible (%d):\n", len(r.Ranking))
 	if len(r.Ranking) > 0 {

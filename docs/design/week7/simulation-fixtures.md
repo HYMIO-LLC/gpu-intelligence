@@ -492,3 +492,161 @@ go test ./internal/simulation ./internal/scheduling ./cmd/scheduling-sim -count=
 go test -race ./internal/simulation ./internal/scheduling ./cmd/scheduling-sim -count=1
 make test
 ```
+
+## Decision Log, Metrics Draft and Failure Analysis — Week 7 Day 4
+
+Goal: structured decision output that an operator can act on, and
+no output that looks like GPU capacity.
+
+| Item | Location |
+|---|---|
+| No-selection cause | `operator/internal/simulation/runner.go` |
+| Decision log fields | `operator/internal/simulation/log.go` |
+| CLI `-format log` | `operator/cmd/scheduling-sim/main.go` |
+| Tests | `log_test.go`, `cmd/scheduling-sim/main_test.go` |
+| Failure fixtures | `telemetry-outage`, `clock-behind`, `saturated-cluster` |
+
+### No-Selection Cause
+
+`Found=false` used to mean both "the cluster is full" and "the
+telemetry is broken". These need different responses, so the
+report now carries `noSelectionCause` when nothing is selected:
+
+| Cause | Meaning | Operator action |
+|---|---|---|
+| `NoCandidates` | No samples at all | Check the telemetry query and Node selection |
+| `TelemetryUnavailable` | Every rejection is a data problem (identity, duplicate, missing, invalid, future, stale) | Fix exporters, Prometheus or clocks. Capacity is unknown, not exhausted |
+| `LimitsExceeded` | All data was trustworthy and every GPU is over a limit | The cluster is genuinely busy or hot |
+| `Mixed` | Both kinds | Fix data first; the real load is partly unknown |
+
+The text report adds a `No-selection cause:` line, so the
+`empty-cluster` and `heat-wave-no-eligible` golden files gained one
+line each. Nothing else in them changed.
+
+### Decision Log
+
+`Report.LogValues()` returns key/value pairs for exactly one log line
+per decision. They work with logr
+(`log.Info(simulation.DecisionLogMessage, r.LogValues()...)`) and with
+`log/slog`. Message: `GPU scheduling decision`.
+
+| Key | Type | When |
+|---|---|---|
+| `fixture` | string | always |
+| `evaluatedAt` | RFC 3339 string | always |
+| `found` | bool | always |
+| `candidates`, `eligible`, `rejected` | int | always |
+| `reasons` | object, reason → count | always (may be empty) |
+| `selectedNode`, `selectedGPU`, `score` | string, string, float | found |
+| `runnerUpNode`, `runnerUpGPU` | string | found, 2+ eligible |
+| `margin` | float, winner − runner-up, rounded to 1e-6 | found, 2+ eligible |
+| `tied` | bool, runner-up had the same score | found, 2+ eligible |
+| `noSelectionCause` | string | not found |
+
+Rules:
+
+- At most 15 keys whatever the cluster size. Per-GPU rankings and
+  rejection details stay in the report, not the log line.
+- Values are only strings, booleans, numbers and the reasons map.
+- When a controller uses this, `fixture` will be replaced by the
+  policy or workload identity (Week 9/10).
+
+CLI example (`-format log` omits `time` for reproducible output and
+adds `expectationPassed`):
+
+```json
+{"level":"INFO","msg":"GPU scheduling decision","fixture":"hotspot-rack","evaluatedAt":"2026-10-29T12:00:00Z","found":true,"candidates":24,"eligible":16,"rejected":8,"reasons":{"TemperatureExceeded":6,"UtilizationExceeded":2},"selectedNode":"rack-c-node-2","selectedGPU":"GPU-c2-0","score":71,"runnerUpNode":"rack-c-node-2","runnerUpGPU":"GPU-c2-2","margin":3.875,"tied":false,"expectationPassed":true}
+{"level":"INFO","msg":"GPU scheduling decision","fixture":"telemetry-outage","evaluatedAt":"2026-10-29T12:00:00Z","found":false,"candidates":10,"eligible":0,"rejected":10,"reasons":{"MissingTelemetry":6,"StaleTelemetry":4},"noSelectionCause":"TelemetryUnavailable","expectationPassed":true}
+```
+
+### Metrics Draft (not implemented)
+
+Draft only, for Week 10. Nothing is registered and the manager
+exports nothing new.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `hymio_gpu_scheduling_decisions_total` | counter | `result` (`selected`, `no_selection`), `cause` (`none` or one of 4 causes) | Decisions made |
+| `hymio_gpu_scheduling_rejections_total` | counter | `reason` (8 values) | Rejected candidates |
+| `hymio_gpu_scheduling_candidates` | histogram | none | Candidates per decision; buckets 0, 1, 2, 4, …, 256 |
+| `hymio_gpu_scheduling_eligible_candidates` | histogram | none | Eligible per decision, same buckets |
+| `hymio_gpu_scheduling_selected_score` | histogram | none | Winner score; buckets 10, 20, …, 100 |
+| `hymio_gpu_scheduling_decision_margin` | histogram | none | Winner − runner-up; buckets 0, 0.5, 1, 2, 5, 10, 25 |
+| `hymio_gpu_scheduling_decision_duration_seconds` | histogram | none | Engine latency (Week 10 benchmarks) |
+
+Cardinality: at most 5 `decisions_total` series and 8
+`rejections_total` series, plus fixed histogram buckets. No `node`
+or `gpu` labels: they grow with the cluster and would turn decisions
+into per-GPU time series. If decisions come from a policy later,
+`namespace` and `policy` may be added, following the existing
+`hymio_gpu_policy_*` convention.
+
+Deliberately **not** exported:
+
+| Metric idea | Why not |
+|---|---|
+| Free or available GPU memory | No capacity model until Week 8. `memoryUsedMiB` alone says nothing about free memory |
+| "Available GPUs" gauge from `eligible` | Eligible is not available: there is no reservation, so two decisions can pick the same GPU |
+| Per-GPU score gauge | Unbounded cardinality, and a score is a heuristic ranking, not capacity |
+
+### No Misleading Capacity Numbers
+
+`TestNoCapacityOutput` enforces this:
+
+- No field or JSON tag on `Report`, `RankedGPU`, `RejectedGPU` or
+  `Expectation`, and no log key, matches
+  `memory|mib|capacity|free|avail|alloc|reserv`.
+- No `memoryUsedMiB` value ≥ 1000 from any fixture appears in the
+  text, JSON or log output.
+
+Memory only shows up as the `InvalidTelemetry` detail
+`invalid memory used value`, without the number.
+
+A deliberate mutation that appended the memory value to rejection
+details made the test fail for `hotspot-rack`, `single-node` and
+`telemetry-gaps` in all three formats. The mutation was reverted.
+
+### Failure Scenario Analysis
+
+| Failure | Engine result | Visible signal | Coverage | Gap / owner |
+|---|---|---|---|---|
+| Exporter down on some Nodes | Those GPUs `MissingTelemetry`; others still compete | `reasons.MissingTelemetry` | `telemetry-gaps`, `telemetry-outage` | — |
+| Exporter stuck on old values (looks idle) | `StaleTelemetry` | `reasons.StaleTelemetry` | `telemetry-outage`, `coldspot-bad-data` | — |
+| Whole telemetry outage | `Found=false` | `noSelectionCause=TelemetryUnavailable` | `telemetry-outage` | — |
+| Evaluator clock behind exporters | Every reading `FutureTelemetry`, `Found=false` | `TelemetryUnavailable` | `clock-behind` | No skew tolerance. Deliberately fail closed; revisit if real clusters show small skew |
+| Evaluator clock ahead | Readings look old, `StaleTelemetry` | `reasons.StaleTelemetry` | `telemetry-gaps` | Same |
+| Partial scrape (one metric missing) | `MissingTelemetry` | detail names the metric | `telemetry-gaps`, `telemetry-outage` | — |
+| Garbage values (NaN, Inf, out of range) | `InvalidTelemetry` | detail from `Sample.Validate()` | `coldspot-bad-data` | Plausibility range, e.g. −273.15 °C accepted (Week 6 open question 3) |
+| Duplicate series from the query | Every copy `DuplicateGPU` | detail shows the copy count | `conflicting-samples` | — |
+| Same UUID reported by two Nodes | Two GPUs | none | `conflicting-samples` | Week 9 identity mapping |
+| Cluster genuinely full or hot | `Found=false` | `noSelectionCause=LimitsExceeded` | `saturated-cluster` | — |
+| Hot rack, GPUs just under the limit | Still eligible, ranked mid-table | rank and score in the report | `hotspot-rack` | Bias review (Day 5) |
+| Invalid request (misconfigured limits) | Error, not `Found=false` | error from `Run` / CLI exit 2 | `TestRunInvalidRequest` | — |
+| Engine and explanation disagree | Error instead of a report | error from `Run` / CLI exit 2 | `TestRunRejectsInconsistentEngine` | — |
+| Two decisions pick the same GPU | Not detected | none | none | Week 8 Day 4 reservation design |
+| Stale memory reading | Ignored | none | `conflicting-samples` (`GPU-3b`) | Week 8 capacity model |
+
+### Tests
+
+| Test | What it proves |
+|---|---|
+| `TestLogValues` | Fields for a clear winner, an exact tie (`margin` 0, `tied`), a rounded margin, telemetry outage and empty cluster; selection keys absent when not found |
+| `TestLogValuesBounded` | ≤ 15 keys and simple value types for every fixture |
+| `TestLogValuesWithSlog` | Output is one valid JSON object with no `!BADKEY` |
+| `TestNoSelectionCause` | Classification table, including identity problems counted as data problems |
+| `TestBundledFixturesCoverCauses` | Every cause is produced by at least one fixture; the cause is set exactly when `Found=false` |
+| `TestNoCapacityOutput` | Capacity guard above |
+| CLI `TestRunLog` | `-format log`: one line per fixture, no `time`, expected fields |
+
+## Verification — Week 7 Day 4
+
+```sh
+cd operator
+go test ./internal/simulation ./internal/scheduling ./cmd/scheduling-sim -count=1 -cover
+                     # 98.5%, 100.0%, 89.4% statements
+go test -race ./internal/simulation ./cmd/scheduling-sim -count=1
+bin/golangci-lint run ./internal/simulation/... ./cmd/scheduling-sim/... ./internal/scheduling/...
+                     # 0 issues
+go run ./cmd/scheduling-sim -format log internal/simulation/testdata/fixtures/*.json
+make test
+```

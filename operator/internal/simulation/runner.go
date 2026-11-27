@@ -27,8 +27,25 @@ type Report struct {
 	Ranking     []RankedGPU    `json:"ranking"`
 	Rejected    []RejectedGPU  `json:"rejected"`
 	Reasons     map[string]int `json:"reasons"`
-	Expectation Expectation    `json:"expectation"`
+	// NoSelectionCause is set only when Found is false.
+	NoSelectionCause string      `json:"noSelectionCause,omitempty"`
+	Expectation      Expectation `json:"expectation"`
 }
+
+// No-selection causes. They separate "no data to trust" from "every
+// GPU is busy or hot", which need different operator responses.
+const (
+	// CauseNoCandidates means there were no samples at all.
+	CauseNoCandidates = "NoCandidates"
+	// CauseTelemetryUnavailable means every rejection is a data problem:
+	// identity, duplicate, missing, invalid, future or stale telemetry.
+	CauseTelemetryUnavailable = "TelemetryUnavailable"
+	// CauseLimitsExceeded means every candidate had trustworthy data but
+	// exceeded the temperature or utilization limit.
+	CauseLimitsExceeded = "LimitsExceeded"
+	// CauseMixed means both kinds of rejection occurred.
+	CauseMixed = "Mixed"
+)
 
 // RankedGPU is an eligible GPU. Rank 1 is the engine's selection.
 // TiedWithPrevious means the score equals the previous rank, so the
@@ -94,6 +111,8 @@ func Run(f Fixture, engine scheduling.Engine) (Report, error) {
 	}
 	if r.Found {
 		r.Selected = &r.Ranking[0]
+	} else {
+		r.NoSelectionCause = noSelectionCause(r.Candidates, r.Reasons)
 	}
 	r.Summary = summarize(r)
 	r.Expectation = f.check(r)
@@ -197,6 +216,30 @@ func summarize(r Report) string {
 			next.NodeName, next.GPUUUID, next.Score, sel.Score-next.Score)
 	}
 	return b.String()
+}
+
+// noSelectionCause classifies why nothing was selected.
+func noSelectionCause(candidates int, reasons map[string]int) string {
+	if candidates == 0 {
+		return CauseNoCandidates
+	}
+	var data, limits int
+	for reason, n := range reasons {
+		switch reason {
+		case scheduling.ReasonTemperatureExceeded, scheduling.ReasonUtilizationExceeded:
+			limits += n
+		default:
+			data += n
+		}
+	}
+	switch {
+	case limits == 0:
+		return CauseTelemetryUnavailable
+	case data == 0:
+		return CauseLimitsExceeded
+	default:
+		return CauseMixed
+	}
 }
 
 // formatReasons renders reason counts in Filter check order.
