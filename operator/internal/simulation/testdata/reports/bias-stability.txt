@@ -1,0 +1,35 @@
+Bias and stability analysis (seed 20261127, request 80 °C / 90 % / 2m)
+
+1. Weight trade-off
+  1 % utilization = 0.700 points, 1 °C = 0.375 points, so 1 °C = 0.536 % utilization
+  79 °C / 0 % scores 70.375; 40 °C / 21 % scores 70.300
+  80 °C / 0 % scores 70.000; 80.1 °C / 0 % is rejected (cliff at the limit)
+
+2. Random clusters, busy: integer 30-80 °C, 0-90 %
+  2000 clusters, 4 identical Nodes, 2-8 GPUs each; 2000 with a winner
+  exact tie for the top score: 6 (0.3%)
+  win share by Node (expected about 25% each):
+    node-a  all wins 25.9%   tie wins 50.0%
+    node-b  all wins 27.2%   tie wins 16.7%
+    node-c  all wins 23.9%   tie wins 33.3%
+    node-d  all wins 22.9%   tie wins 0.0%
+  winner changes after one scrape of noise (util ±2, temp ±1): GPU 8.4%, Node 6.0%
+
+3. Random clusters, idle: 0 %, integer 35-40 °C
+  2000 clusters, 4 identical Nodes, 2-8 GPUs each; 2000 with a winner
+  exact tie for the top score: 1760 (88.0%)
+  win share by Node (expected about 25% each):
+    node-a  all wins 58.4%   tie wins 63.2%
+    node-b  all wins 25.8%   tie wins 25.8%
+    node-c  all wins 10.9%   tie wins 8.8%
+    node-d  all wins 5.0%    tie wins 2.2%
+  winner changes after one scrape of noise (util ±2, temp ±1): GPU 65.5%, Node 47.6%
+
+4. Bundled fixtures: how far the winner can drift before it loses
+  fixture                margin   util points    temperature
+  coldspot-bad-data      5.000    7.14           13.33 °C
+  conflicting-samples    4.250    6.07           11.33 °C
+  hotspot-rack           3.875    5.54           10.33 °C
+  lexical-tie            0.000    0.00           0.00 °C
+  single-node            1.025    1.46           2.73 °C
+  telemetry-gaps         17.000   24.29          48.17 °C

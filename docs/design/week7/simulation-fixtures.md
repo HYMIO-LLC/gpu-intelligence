@@ -650,3 +650,173 @@ bin/golangci-lint run ./internal/simulation/... ./cmd/scheduling-sim/... ./inter
 go run ./cmd/scheduling-sim -format log internal/simulation/testdata/fixtures/*.json
 make test
 ```
+
+## Bias and Stability Review — Week 7 Day 5
+
+Code: `operator/internal/simulation/analysis_test.go`. Numbers below
+come from `testdata/reports/bias-stability.txt`, a golden file the
+test regenerates with `-update`. Random clusters use seed 20261127,
+4 Nodes whose data share one distribution, 2–8 fresh GPUs per Node,
+80 °C / 90 % / 2m.
+
+No algorithm change was made. Each finding below is a decision for
+review.
+
+### Finding 1: temperature barely matters below the limit, then is a cliff
+
+- 1 % utilization = 0.700 points; 1 °C = 0.375 points. So 1 °C is
+  worth only 0.536 % utilization.
+- 79 °C / 0 % scores 70.375 and beats 40 °C / 21 % (70.300): a GPU
+  1 °C under the limit outranks one 39 °C cooler.
+- 80 °C / 0 % scores 70.000, but 80.1 °C is rejected. Ranking jumps
+  from near the top to excluded.
+- The same effect is visible in `hotspot-rack`: `GPU-a2-2` (79 °C,
+  in the rack that lost cooling) ranks 7th of 16.
+- `TestBiasNearLimitIdleBeatsCoolBusy` pins this.
+
+Options: a non-linear headroom term or a soft penalty in the last
+few degrees below the limit; a higher temperature weight; a
+Node/rack-level signal. Weights should be chosen with real workload
+data, so this is proposed for Week 10/11, not changed now.
+
+### Finding 2: on idle clusters the tie-break concentrates load
+
+| Cluster | Top-score ties | node-a | node-b | node-c | node-d |
+|---|---|---|---|---|---|
+| Busy (30–80 °C, 0–90 %) | 0.3 % | 25.9 % | 27.2 % | 23.9 % | 22.9 % |
+| Idle (0 %, 35–40 °C) | 88.0 % | **58.4 %** | 25.8 % | 10.9 % | **5.0 %** |
+
+Busy clusters are fair. Idle clusters, the common case when a
+cluster is empty, tie most of the time, and the lexical tie-break
+then sends most decisions to the alphabetically first Node.
+`TestBiasTieBreakFavorsFirstNode` pins this.
+
+Option: keep the tie-break deterministic but key it by a stable hash
+of (request identity, NodeName, GPUUUID), so different workloads
+spread across tied GPUs while each decision stays reproducible. This
+changes the Week 6 tie-break contract and needs the Week 10 request
+identity, so it is proposed, not implemented.
+
+### Finding 3: decisions flap between scrapes
+
+After one scrape of noise (utilization ±2 points, temperature
+±1 °C):
+
+| Cluster | Winner GPU changes | Winner Node changes |
+|---|---|---|
+| Busy | 8.4 % | 6.0 % |
+| Idle | 65.5 % | 47.6 % |
+
+How far each bundled winner can drift before it loses, with all
+other GPUs unchanged:
+
+| Fixture | Margin | Utilization | Temperature |
+|---|---|---|---|
+| `telemetry-gaps` | 17.000 | 24.29 points | 48.17 °C |
+| `coldspot-bad-data` | 5.000 | 7.14 points | 13.33 °C |
+| `conflicting-samples` | 4.250 | 6.07 points | 11.33 °C |
+| `hotspot-rack` | 3.875 | 5.54 points | 10.33 °C |
+| `single-node` | 1.025 | 1.46 points | 2.73 °C |
+| `lexical-tie` | 0 | tie | tie |
+
+For a one-off recommendation this is harmless. Once decisions drive
+placement, flapping matters together with the missing reservation
+(Week 8 Day 4). Options: treat scores within a band (e.g. 1 point)
+as equal and apply the Finding 2 tie-break; or hysteresis, which
+needs state the engine does not have. The decision log already
+records `margin` and `tied`, so flapping can be measured on real
+data before choosing.
+
+### Other review notes
+
+- The runner rebuilds the ranking that `DefaultEngine` computes
+  internally. The Day 2 consistency check makes a divergence an
+  error, but the duplication remains. The Week 10 decision API
+  could expose the ranking from `scheduling` and remove it.
+- Week 6 open questions still open: whitespace-only identity,
+  plausibility range for temperature, memory freshness (Week 8),
+  shared UUID across Nodes (Week 9).
+
+## Week 7 Delivery Summary
+
+Goal: data-driven multi-GPU simulation and explainable decisions.
+
+| Day | Plan | Delivered | Commit | Date |
+|---|---|---|---|---|
+| 1 | Fixture format and dataset | JSON fixtures, loader, 7 scenarios, golden and coverage tests | `9fd82b6` | 11/23 |
+| 2 | Runner with explanations | `Run`, text/JSON reports, rejection details, expectation check, `scheduling-sim` CLI | `7eaacde` | 11/24 |
+| 3 | Duplicates, timestamp conflicts, input order | Conflict policy, `conflicting-samples`, report-level permutation tests (40,320 exhaustive) | `26346b0` | 11/26 |
+| 4 | Decision log, metrics draft, failure analysis | No-selection cause, bounded log line, `-format log`, metrics draft, 3 failure fixtures, capacity guard | `02230e2` | 11/26 |
+| 5 | Bias and stability review, demo | Measured bias and flapping analysis, this summary | this commit | 11/26 |
+
+Week 6 Day 5 (review and tie-break rounding fix, `de824e0`) was also
+completed on 11/23.
+
+### Delivered
+
+- 11 fixtures, 0–10 Nodes: hot spot, cold spot with bad data,
+  telemetry gaps, outage, clock skew, saturation, heat wave,
+  conflicts, ties, single Node, empty.
+- Every fixture's expectations checked against the real engine.
+- Reports explain every candidate: rank and score, or reason plus
+  detail. No-selection cause separates data failures from a full
+  cluster.
+- One bounded log line per decision, ready for logr or slog.
+- No new Kubernetes, Prometheus, RBAC or CRD changes; the manager
+  image is unchanged; no cluster was touched.
+
+### Test Record (11/26)
+
+| Command | Result |
+|---|---|
+| `gofmt -l internal cmd` | no output |
+| `go test ./internal/scheduling -cover` | PASS, 100.0 %, 23 top-level / 108 incl. subtests |
+| `go test ./internal/simulation -cover` | PASS, 98.5 %, 27 top-level / 132 incl. subtests |
+| `go test ./cmd/scheduling-sim -cover` | PASS, 89.4 %, 3 top-level / 11 incl. subtests |
+| `go test -race` (all three) | PASS |
+| `golangci-lint run` (all three) | 0 issues |
+| `scheduling-sim` on all 11 fixtures | 11 × `Expectations: PASS`, exit 0 |
+| `make test` | PASS for every package |
+| `make lint` | **FAIL, 72 issues, all in code not touched this week** (controller, telemetry, mock exporter). 0 in the packages above |
+
+Uncovered statements are write/encode error paths and `main()`.
+
+### Demo
+
+```sh
+cd operator
+F=internal/simulation/testdata/fixtures
+
+# Full explanations for every scenario.
+go run ./cmd/scheduling-sim $F/*.json
+
+# Hot spot: the cold aisle wins, the failed rack is rejected or ranked low.
+go run ./cmd/scheduling-sim $F/hotspot-rack.json
+
+# Same "no GPU" answer, two different causes.
+go run ./cmd/scheduling-sim -format log $F/telemetry-outage.json $F/saturated-cluster.json
+
+# Conflicts and tie-break.
+go run ./cmd/scheduling-sim $F/conflicting-samples.json $F/lexical-tie.json
+
+# Bias and stability numbers.
+cat internal/simulation/testdata/reports/bias-stability.txt
+```
+
+### Decisions Needed
+
+1. Finding 1: whether to change temperature scoring near the limit
+   (proposed Week 10/11).
+2. Finding 2: hash-based tie-break keyed by request identity
+   (changes the Week 6 contract).
+3. Finding 3: score band and/or hysteresis against flapping.
+4. Carried over: shared UUID across Nodes (Week 9), memory
+   freshness (Week 8), whitespace identity, temperature
+   plausibility.
+
+### Known Limitations Carried Into Week 8+
+
+- Single-GPU requests; no capacity model; no reservation.
+- Metrics are a draft only; nothing is exported.
+- Simulation data only; real telemetry integration is Week 9.
+- 72 pre-existing lint issues keep `make lint` red.
