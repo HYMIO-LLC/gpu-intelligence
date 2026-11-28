@@ -820,3 +820,13 @@ cat internal/simulation/testdata/reports/bias-stability.txt
 - Metrics are a draft only; nothing is exported.
 - Simulation data only; real telemetry integration is Week 9.
 - 72 pre-existing lint issues keep `make lint` red.
+
+## Update — 11/27: Decisions on Findings 1–3
+
+Approved 11/27, designed in
+`docs/design/week7/scheduling-v0.2-design.md`, implementation in
+Week 8 (no code changed this week):
+
+1. Finding 1 → temperature comfort band (20 °C).
+2. Finding 2 → tie-break by hash of an optional request key.
+3. Finding 3 → configurable `ScoreTolerance`, default 0.

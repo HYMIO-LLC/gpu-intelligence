@@ -434,3 +434,12 @@ spot, stale idle GPU, name tie-break, nothing eligible).
 - Rejections do not explain why an eligible GPU lost
   (Week 7 explainability).
 - The 72 pre-existing lint issues block a green `make lint`.
+
+## Update — 11/27
+
+The scoring and tie-break rules above are v0.1 and remain what the
+code does. Approved changes (temperature comfort band, tie-break by
+request key, score tolerance) are designed in
+`docs/design/week7/scheduling-v0.2-design.md` and will be implemented
+in Week 8. The subsystem overview is in
+`docs/design/scheduling-architecture.md`.

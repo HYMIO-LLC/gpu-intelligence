@@ -1,0 +1,150 @@
+# GPU Scheduling Subsystem — Architecture
+
+Status as of 11/27 (end of Week 7). Describes what is implemented
+(v0.1), what is designed (v0.2), and where later weeks plug in.
+
+Related documents:
+
+| Document | Content |
+|---|---|
+| `docs/design/gpu-telemetry-architecture.md` | Telemetry model and Prometheus client (Week 3) |
+| `docs/design/week6/scheduling-foundation.md` | v0.1 engine contract: Filter, Score, Select |
+| `docs/design/week7/simulation-fixtures.md` | Fixtures, runner, conflict policy, decision log, bias review |
+| `docs/design/week7/scheduling-v0.2-design.md` | Approved v0.2 scoring and tie-break changes |
+| `docs/architecture/*` | System diagrams (Oct). They do not yet show the scheduling subsystem |
+
+## Purpose
+
+Recommend one GPU, and its Node, for a single-GPU workload, from
+GPU telemetry. The subsystem only recommends. It never binds Pods,
+reserves GPUs or modifies Kubernetes objects.
+
+## Layers
+
+```
+                 ┌────────────────────────────────────────────┐
+ Week 9/10       │ Controller / decision API        (planned) │
+ (planned)       │ Node snapshot adapter            (planned) │
+                 └───────────────┬────────────────────────────┘
+                                 │ []Candidate, Request, now
+ ┌───────────────────────┐       │       ┌───────────────────────────┐
+ │ cmd/scheduling-sim    │       │       │ internal/simulation        │
+ │ CLI: text/json/log    │──────►│◄──────│ Fixture → Candidates       │
+ └───────────────────────┘       │       │ Run → Report, LogValues    │
+                                 ▼       └───────────────────────────┘
+                 ┌────────────────────────────────────────────┐
+                 │ internal/scheduling                        │
+                 │  Request.Validate                          │
+                 │  Filter  → Eligible + Rejections           │
+                 │  Score   (Rank in v0.2)                    │
+                 │  Engine.Select → Decision                  │
+                 └───────────────┬────────────────────────────┘
+                                 │ telemetry.Sample, Reading
+                 ┌───────────────▼────────────────────────────┐
+                 │ internal/telemetry                         │
+                 │  Sample.Validate, Client (Prometheus)      │
+                 └────────────────────────────────────────────┘
+```
+
+Dependency rule: arrows point down only. `scheduling` imports
+`telemetry` only; `simulation` imports `scheduling` and `telemetry`;
+nothing here imports controller-runtime or the Kubernetes client.
+This keeps the decision logic testable without a cluster.
+
+| Package | Responsibility | Must not |
+|---|---|---|
+| `internal/telemetry` | GPU sample model, structural validation, Prometheus query client | Decide health or placement |
+| `internal/scheduling` | Request validation, fail-closed filtering, scoring, ranking, deterministic selection | Do IO, keep state, read the clock, touch Kubernetes |
+| `internal/simulation` | Load fixtures, run the engine, explain decisions, check expectations, decision log fields | Be imported by the manager; invent capacity numbers |
+| `cmd/scheduling-sim` | CLI around `simulation` | Contact Kubernetes or Prometheus; ship in the manager image |
+
+## Decision Pipeline
+
+```
+Request ──► Validate ──► invalid ──────────────► error (ErrInvalidRequest)
+                │
+Candidates ─────┴─► Filter (8 ordered checks, fail closed)
+                       ├─► Rejections: one reason each, sorted
+                       └─► Eligible, sorted by NodeName, GPUUUID
+                               │
+                               ▼
+                         Score each (0–100, rounded to 1e-6)
+                               │
+                               ▼
+                         Order and select
+                           v0.1: highest score, ties by NodeName, GPUUUID
+                           v0.2: top group within ScoreTolerance,
+                                 tie-break by hash(TieBreakKey) then names
+                               │
+                               ▼
+                         Decision{Found, SelectedNode, SelectedGPU,
+                                  Score, Rejections}
+```
+
+`now` is always passed in. The engine never calls `time.Now()`.
+
+## Invariants
+
+These hold in v0.1 and must keep holding in v0.2:
+
+1. Fail closed: missing, invalid, stale, future-dated, duplicated or
+   badly identified telemetry is never selected.
+2. Every candidate is either eligible or rejected exactly once, with
+   exactly one reason.
+3. Same candidates, request and `now` give the same Decision, for any
+   input order.
+4. `Found=false` is not an error. An invalid request is.
+5. Scores are finite and within [0, 100].
+6. Memory telemetry is never treated as free capacity.
+7. Stateless and safe for concurrent use.
+
+## Explanation Layer
+
+`simulation.Run` turns a Decision into a `Report`:
+
+| Output | Content |
+|---|---|
+| Ranking | Every eligible GPU with rank, score, inputs |
+| Rejected | Every rejected candidate with reason and a detail string |
+| Summary | One sentence: winner and margin or tie, or no-selection reason counts |
+| No-selection cause | `NoCandidates`, `TelemetryUnavailable`, `LimitsExceeded`, `Mixed` |
+| Expectation | Comparison with the fixture's expected outcome |
+| `LogValues()` | One bounded structured log line per decision (≤ 15 keys) |
+
+The runner refuses to explain a decision its own ranking cannot
+reproduce. In v0.2 it uses `scheduling.Rank` instead of its own sort.
+
+## Test Layers
+
+| Layer | Where | Proves |
+|---|---|---|
+| Unit | `scheduling/*_test.go` | Every validation boundary, rejection reason, score formula, tie-break, 100 % statements |
+| Simulation (Go) | `scheduling/simulation_test.go` | Multi-node clusters, reference model on 500 random clusters |
+| Fixtures (data) | `simulation/testdata/fixtures` + `dataset_test.go` | 11 scenarios checked against the real engine; dataset coverage |
+| Report goldens | `simulation/testdata/reports` | Explanation output is reviewed and stable |
+| Order and conflicts | `permutation_test.go` | Report-level order independence, 40,320 exhaustive orders |
+| Bias and stability | `analysis_test.go` | Measured fairness and flapping; numbers pinned in a golden file |
+| CLI | `cmd/scheduling-sim` | Exit codes and output formats |
+
+## Roadmap Integration
+
+| Week | Change | Touches |
+|---|---|---|
+| 8 | v0.2 scoring, tie-break key, tolerance, `Rank` | `scheduling`, `simulation` |
+| 8 | Capacity model: total / used / reserved / requested memory (MiB), unknown capacity fails closed | `telemetry` model, new Filter check, fixtures |
+| 8 | Reservation and double-allocation design (document only) | design |
+| 9 | Node snapshot adapter: Node/GPU identity mapping (decides shared UUID policy), read-only Node list, Candidates at a fixed `now` | new adapter package, RBAC review |
+| 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
+| 10 | Decision API, `TieBreakKey` source, metrics from the Week 7 draft, benchmarks | controller or API layer |
+| 11 | Fault injection and degraded modes | tests, docs |
+
+## Known Gaps
+
+| Gap | Owner |
+|---|---|
+| Same GPU UUID on two Nodes treated as two GPUs | Week 9 identity mapping |
+| Memory reading freshness not checked | Week 8 capacity model |
+| No reservation: concurrent decisions can pick the same GPU | Week 8 design |
+| Whitespace-only identity accepted | Review |
+| Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |
+| System diagrams in `docs/architecture` predate this subsystem | Update needs a LaTeX toolchain (not installed locally) |
