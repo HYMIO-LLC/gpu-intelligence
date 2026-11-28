@@ -310,7 +310,8 @@ make test                                    # full suite
 
 Scope: `internal/scheduling` (types, filter, scoring, engine and
 all tests), reviewed against the contracts above. Boundary
-behavior was checked with throwaway probes, which were not kept.
+behavior was checked with temporary exploratory tests, which were
+not kept.
 The fix below has permanent regression tests.
 
 ### Fixed: float rounding bypassed the tie-break
