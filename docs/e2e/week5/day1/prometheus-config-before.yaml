@@ -1,0 +1,29 @@
+apiVersion: v1
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+
+    scrape_configs:
+      - job_name: hymio-operator
+        scheme: https
+        metrics_path: /metrics
+        authorization:
+          type: Bearer
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          insecure_skip_verify: true
+        static_configs:
+          - targets:
+              - operator-controller-manager-metrics-service.operator-system.svc.cluster.local:8443
+kind: ConfigMap
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","data":{"prometheus.yml":"global:\n  scrape_interval: 15s\n  evaluation_interval: 15s\n\nscrape_configs:\n  - job_name: hymio-operator\n    scheme: https\n    metrics_path: /metrics\n    authorization:\n      type: Bearer\n      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token\n    tls_config:\n      insecure_skip_verify: true\n    static_configs:\n      - targets:\n          - operator-controller-manager-metrics-service.operator-system.svc.cluster.local:8443\n"},"kind":"ConfigMap","metadata":{"annotations":{},"name":"hymio-operator-metrics-prometheus-config","namespace":"hymio-monitoring"}}
+  creationTimestamp: "2026-11-06T07:36:00Z"
+  name: hymio-operator-metrics-prometheus-config
+  namespace: hymio-monitoring
+  resourceVersion: "113134"
+  uid: b9f02d37-42aa-4fc5-8dd2-3f5e9ac62c6f

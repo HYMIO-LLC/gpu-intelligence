@@ -1,0 +1,18 @@
+global:
+  resolve_timeout: 1m
+
+route:
+  receiver: hymio-webhook
+  group_by:
+    - alertname
+    - namespace
+    - policy
+  group_wait: 5s
+  group_interval: 15s
+  repeat_interval: 1h
+
+receivers:
+  - name: hymio-webhook
+    webhook_configs:
+      - url: http://hymio-alert-receiver.hymio-monitoring.svc.cluster.local:8080/alerts
+        send_resolved: true
