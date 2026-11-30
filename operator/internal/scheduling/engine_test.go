@@ -2,6 +2,7 @@ package scheduling
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -30,7 +31,7 @@ func TestSelect(t *testing.T) {
 			wantFound:  true,
 			wantNode:   nodeA,
 			wantGPU:    gpu1,
-			wantScore:  0.7*50 + 0.3*25,
+			wantScore:  0.7*50 + 0.3*100,
 		},
 		{
 			name: "least utilized wins",
@@ -42,7 +43,7 @@ func TestSelect(t *testing.T) {
 			wantFound: true,
 			wantNode:  nodeB,
 			wantGPU:   gpu1,
-			wantScore: 0.7*90 + 0.3*25,
+			wantScore: 0.7*90 + 0.3*100,
 		},
 		{
 			name: "cooler wins at equal utilization",
@@ -53,7 +54,7 @@ func TestSelect(t *testing.T) {
 			wantFound: true,
 			wantNode:  nodeB,
 			wantGPU:   gpu1,
-			wantScore: 0.7*70 + 0.3*50,
+			wantScore: 0.7*70 + 0.3*100,
 		},
 		{
 			name: "rejected GPU never wins even with best raw values",
@@ -78,7 +79,7 @@ func TestSelect(t *testing.T) {
 			wantFound: true,
 			wantNode:  nodeA,
 			wantGPU:   "GPU-9",
-			wantScore: 0.7*50 + 0.3*25,
+			wantScore: 0.7*50 + 0.3*100,
 		},
 		{
 			name: "exact tie on same node breaks by GPU UUID",
@@ -89,7 +90,7 @@ func TestSelect(t *testing.T) {
 			wantFound: true,
 			wantNode:  nodeA,
 			wantGPU:   gpu1,
-			wantScore: 0.7*50 + 0.3*25,
+			wantScore: 0.7*50 + 0.3*100,
 		},
 		{
 			name: "near tie is decided by score, not name",
@@ -277,22 +278,78 @@ func forEachPermutation(cs []Candidate, fn func([]Candidate)) {
 }
 
 func TestSelectRoundingTieUsesNodeName(t *testing.T) {
-	// Both scores are exactly 71.25:
-	//   0.7 × 90 + 0.3 × 27.5 = 71.25   (58 °C, 10 %)
-	//   0.7 × 75 + 0.3 × 62.5 = 71.25   (30 °C, 25 %)
-	// Unrounded float arithmetic gives 71.249999999999986 for the
+	// Both scores are exactly 87.4:
+	//   0.7 × 97 + 0.3 × 65  = 87.4   (67 °C, 3 %)
+	//   0.7 × 82 + 0.3 × 100 = 87.4   (60 °C, 18 %)
+	// Unrounded float arithmetic gives 87.399999999999991 for the
 	// first, which would let node-b win without a tie-break.
 	candidates := []Candidate{
-		gpu(nodeA, gpu1, 58, 10),
-		gpu(nodeB, gpu1, 30, 25),
+		gpu(nodeA, gpu1, 67, 3),
+		gpu(nodeB, gpu1, 60, 18),
 	}
 
 	got, err := NewEngine().Select(candidates, validRequest(), testNow)
 	if err != nil {
 		t.Fatalf("Select() unexpected error: %v", err)
 	}
-	if got.SelectedNode != nodeA || got.Score != 71.25 {
-		t.Fatalf("Select() = %s/%s score %.17g, want node-a/GPU-1 with exactly 71.25",
+	if got.SelectedNode != nodeA || got.Score != 87.4 {
+		t.Fatalf("Select() = %s/%s score %.17g, want node-a/GPU-1 with exactly 87.4",
 			got.SelectedNode, got.SelectedGPU, got.Score)
+	}
+}
+
+func TestSelectToleranceMayPickLowerScore(t *testing.T) {
+	candidates := []Candidate{
+		gpu(nodeA, gpu1, 40, 20),    // 86
+		gpu(nodeB, gpu1, 40, 22),    // 84.6
+		gpu("node-c", gpu1, 40, 23), // 83.9
+	}
+
+	// With a tolerance, some key must pick a GPU below the best score,
+	// and Decision.Score must be that GPU's own score.
+	for i := range 50 {
+		req := validRequest()
+		req.TieBreakKey = fmt.Sprintf("pod-%d", i)
+		req.ScoreTolerance = 3
+
+		got, err := NewEngine().Select(candidates, req, testNow)
+		if err != nil {
+			t.Fatalf("Select() unexpected error: %v", err)
+		}
+		checkDecisionInvariants(t, candidates, req, testNow, got)
+		if got.SelectedNode != nodeA {
+			if got.Score >= 86 || got.Score < 83 {
+				t.Fatalf("Select() = %+v, want a score in [83, 86)", got)
+			}
+			return
+		}
+	}
+	t.Fatal("no key out of 50 picked a GPU below the best score")
+}
+
+func TestSelectZeroToleranceKeepsHighestScore(t *testing.T) {
+	candidates := []Candidate{
+		gpu(nodeA, gpu1, 40, 21), // 85.3
+		gpu(nodeB, gpu1, 40, 20), // 86
+	}
+	req := validRequest()
+	req.TieBreakKey = testKey
+
+	got, err := NewEngine().Select(candidates, req, testNow)
+	if err != nil {
+		t.Fatalf("Select() unexpected error: %v", err)
+	}
+	if got.SelectedNode != nodeB || got.Score != 86 {
+		t.Fatalf("Select() = %+v, want node-b with 86: a key alone must not lower the score", got)
+	}
+}
+
+func TestSelectToleranceWithoutKeyIsInvalid(t *testing.T) {
+	req := validRequest()
+	req.ScoreTolerance = 1
+
+	_, err := NewEngine().Select([]Candidate{gpu(nodeA, gpu1, 40, 20)}, req, testNow)
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("Select() error = %v, want ErrInvalidRequest", err)
 	}
 }

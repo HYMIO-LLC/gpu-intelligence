@@ -1,0 +1,20 @@
+{
+  "name": "comfort-band",
+  "description": "Temperature credit is full at least 20 °C below the limit and falls linearly to 0 at the limit. A cool GPU at 21 % beats an idle GPU 1 °C below the limit, and 30 °C scores the same as 60 °C.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [
+    {
+      "name": "band-node-1",
+      "gpus": [
+        {"uuid": "GPU-0", "note": "idle, 1 °C below the limit", "temperatureCelsius": {"value": 79, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"score": 71.5}},
+        {"uuid": "GPU-1", "note": "cool and lightly loaded: beats GPU-0", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 21, "age": "15s"}, "expect": {"score": 85.3}},
+        {"uuid": "GPU-2", "note": "exactly at the band edge: full temperature credit", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"score": 96.5}},
+        {"uuid": "GPU-3", "note": "1 °C inside the band: 1.5 points less than GPU-2", "temperatureCelsius": {"value": 61, "age": "15s"}, "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"score": 95.0}},
+        {"uuid": "GPU-4", "note": "30 °C cooler than GPU-2 but the same score; loses the tie-break", "temperatureCelsius": {"value": 30, "age": "15s"}, "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"score": 96.5}},
+        {"uuid": "GPU-5", "note": "at the limit: no temperature credit", "temperatureCelsius": {"value": 80, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"score": 70.0}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "band-node-1", "selectedGPU": "GPU-2", "score": 96.5}
+}

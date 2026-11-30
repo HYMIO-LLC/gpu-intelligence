@@ -11,6 +11,18 @@ type Request struct {
 	MaxTemperatureCelsius float64
 	MaxUtilizationPercent float64
 	MaxTelemetryAge       time.Duration
+
+	// TieBreakKey identifies the workload being placed, for example a
+	// Pod UID. Equal keys give equal decisions; different keys spread
+	// across tied GPUs. Empty keeps the NodeName/GPUUUID order.
+	TieBreakKey string
+
+	// ScoreTolerance, in score points, widens the top group to every
+	// eligible GPU scoring at least best − ScoreTolerance. The winner
+	// is the first of that group in tie-break order. Zero means only
+	// GPUs tied at the best score compete. A non-zero value requires
+	// TieBreakKey.
+	ScoreTolerance float64
 }
 
 // Candidate represents one GPU being considered for placement.
@@ -38,6 +50,16 @@ type Decision struct {
 
 	// Rejections records why other candidates were excluded.
 	Rejections []Rejection
+}
+
+// Ranked is an eligible candidate in preference order.
+type Ranked struct {
+	Candidate Candidate
+	Score     float64
+
+	// TopGroup is true when Score is within ScoreTolerance of the best
+	// score. The first top-group entry is the engine's selection.
+	TopGroup bool
 }
 
 // Engine evaluates GPUs and returns a scheduling recommendation.

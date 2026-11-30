@@ -444,3 +444,10 @@ request key, score tolerance) are designed in
 `docs/design/week7/scheduling-v0.2-design.md` and will be implemented
 in Week 8. The subsystem overview is in
 `docs/design/scheduling-architecture.md`.
+
+## Update — 11/30
+
+v0.2 is implemented (Week 8 Day 1). The scoring and tie-break rules
+above describe v0.1 and are kept as history. The current contract is
+in `docs/design/week7/scheduling-v0.2-design.md`. Filter, rejection
+reasons and their order are unchanged.

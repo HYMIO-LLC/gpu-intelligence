@@ -100,7 +100,7 @@ func TestDuplicateConflictsAllPermutations(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Nodes = f.Nodes[:1] // dup-node-1, first entry
-	f.Expect = Outcome{Found: true, SelectedNode: "dup-node-1", SelectedGPU: "GPU-1d", Score: 53.25}
+	f.Expect = Outcome{Found: true, SelectedNode: "dup-node-1", SelectedGPU: "GPU-1d", Score: 72}
 	if err := f.Validate(); err != nil {
 		t.Fatal(err)
 	}

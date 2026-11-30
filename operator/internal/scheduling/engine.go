@@ -2,9 +2,8 @@ package scheduling
 
 import "time"
 
-// DefaultEngine is the Phase 1 decision engine: Filter, then Score,
-// then a deterministic selection. It is stateless and safe for
-// concurrent use.
+// DefaultEngine is the decision engine: Filter, then Rank, then the
+// first ranked candidate. It is stateless and safe for concurrent use.
 //
 // It returns a recommendation only. It does not reserve GPUs,
 // bind Pods, or modify Kubernetes objects.
@@ -12,7 +11,7 @@ type DefaultEngine struct{}
 
 var _ Engine = DefaultEngine{}
 
-// NewEngine returns the Phase 1 decision engine.
+// NewEngine returns the decision engine.
 func NewEngine() DefaultEngine {
 	return DefaultEngine{}
 }
@@ -23,12 +22,16 @@ func NewEngine() DefaultEngine {
 // When no candidate is eligible, Found is false, the selection fields
 // keep their zero values, and the result is not an error.
 //
-// The highest score wins. Scores are compared exactly; equal scores
-// are broken by NodeName, then GPUUUID, ascending. The same inputs
-// produce the same Decision regardless of candidate order.
+// The winner is the first entry of Rank: the first GPU of the top
+// group in tie-break order. With ScoreTolerance 0 that is the highest
+// score, ties broken by the TieBreakKey hash when a key is set, then
+// NodeName, then GPUUUID. With a tolerance, Score is the winner's own
+// score and can be up to ScoreTolerance below the best eligible score.
+// The same inputs produce the same Decision regardless of candidate
+// order.
 //
 // Rejections lists only candidates removed by Filter. Eligible GPUs
-// that lose on score are not rejections.
+// that are not chosen are not rejections.
 func (DefaultEngine) Select(
 	candidates []Candidate,
 	request Request,
@@ -40,20 +43,15 @@ func (DefaultEngine) Select(
 	}
 
 	decision := Decision{Rejections: filtered.Rejections}
-
-	// Eligible is already sorted by NodeName, GPUUUID, so a strict
-	// greater-than keeps the first candidate among equal scores.
-	for _, c := range filtered.Eligible {
-		score := scoreCandidate(c, request)
-		if decision.Found && score <= decision.Score {
-			continue
-		}
-
-		decision.Found = true
-		decision.SelectedNode = c.Sample.NodeName
-		decision.SelectedGPU = c.Sample.GPUUUID
-		decision.Score = score
+	ranked := Rank(filtered.Eligible, request)
+	if len(ranked) == 0 {
+		return decision, nil
 	}
 
+	winner := ranked[0]
+	decision.Found = true
+	decision.SelectedNode = winner.Candidate.Sample.NodeName
+	decision.SelectedGPU = winner.Candidate.Sample.GPUUUID
+	decision.Score = winner.Score
 	return decision, nil
 }

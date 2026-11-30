@@ -18,18 +18,18 @@ func fixture(name string) string {
 	return filepath.Join(fixtureDir, name+".json")
 }
 
-// failingFixture is valid, but GPU-0 really scores 70.625, not 71.
+// failingFixture is valid, but GPU-0 really scores 84.5, not 86.
 const failingFixture = `{
   "name": "failing",
   "evaluatedAt": "2026-10-29T12:00:00Z",
   "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
   "nodes": [{"name": "node-a", "gpus": [
     {"uuid": "GPU-0",
-     "temperatureCelsius": {"value": 41, "age": "15s"},
+     "temperatureCelsius": {"value": 61, "age": "15s"},
      "utilizationPercent": {"value": 20, "age": "15s"},
-     "expect": {"score": 71}}
+     "expect": {"score": 86}}
   ]}],
-  "expect": {"found": true, "selectedNode": "node-a", "selectedGPU": "GPU-0", "score": 71}
+  "expect": {"found": true, "selectedNode": "node-a", "selectedGPU": "GPU-0", "score": 86}
 }`
 
 func TestRun(t *testing.T) {
@@ -51,7 +51,7 @@ func TestRun(t *testing.T) {
 			wantCode: exitPass,
 			wantStdout: []string{
 				"Fixture:   single-node",
-				"Selected kind-worker/GPU-2 with score 50.500",
+				"Selected kind-worker/GPU-2 with score 68.500",
 				"Expectations: PASS",
 			},
 		},

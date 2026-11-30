@@ -58,7 +58,7 @@ func simCandidate(
 // duplicated GPU entry (17 candidates in total).
 //
 // With validRequest() (80 °C, 90 %, 2m) at testNow, seven GPUs are
-// eligible and gpu-node-3/GPU-1 wins with 71 after a tie-break against
+// eligible and gpu-node-3/GPU-1 wins with 86 after a tie-break against
 // gpu-node-4/GPU-0. The most attractive raw values (idle and cool) all
 // belong to GPUs that must be rejected.
 func simulatedCluster() []simGPU {
@@ -66,28 +66,28 @@ func simulatedCluster() []simGPU {
 
 	return []simGPU{
 		// gpu-node-1: busy training node.
-		{simCandidate(simNode1, simGPU0, 72, 88, fresh), "", 0.7*12 + 0.3*10},
-		{simCandidate(simNode1, gpu1, 76, 90, fresh), "", 0.7*10 + 0.3*5}, // utilization at limit
+		{simCandidate(simNode1, simGPU0, 72, 88, fresh), "", 0.7*12 + 0.3*40},
+		{simCandidate(simNode1, gpu1, 76, 90, fresh), "", 0.7*10 + 0.3*20}, // utilization at limit
 		{simCandidate(simNode1, simGPU2, 83, 60, fresh), ReasonTemperatureExceeded, 0},
 		{simCandidate(simNode1, simGPU3, 70, 97, fresh), ReasonUtilizationExceeded, 0},
 
 		// gpu-node-2: mixed inference node with telemetry gaps.
-		{simCandidate(simNode2, simGPU0, 55, 35, 30*time.Second), "", 0.7*65 + 0.3*31.25},
-		{simCandidate(simNode2, gpu1, 48, 20, 30*time.Second), "", 0.7*80 + 0.3*40},
+		{simCandidate(simNode2, simGPU0, 55, 35, 30*time.Second), "", 0.7*65 + 0.3*100},
+		{simCandidate(simNode2, gpu1, 48, 25, 30*time.Second), "", 0.7*75 + 0.3*100},
 		{withTemp(simCandidate(simNode2, simGPU2, 30, 0, fresh), nil), ReasonMissingTelemetry, 0},
 		{simCandidate(simNode2, simGPU3, 41, 15, 5*time.Minute), ReasonStaleTelemetry, 0},
 
 		// gpu-node-3: mostly idle, but the idlest GPUs have bad data.
 		{simCandidate(simNode3, simGPU0, 35, 0, 3*time.Minute), ReasonStaleTelemetry, 0},
-		{simCandidate(simNode3, gpu1, 40, 20, 10*time.Second), "", 0.7*80 + 0.3*50},
+		{simCandidate(simNode3, gpu1, 40, 20, 10*time.Second), "", 0.7*80 + 0.3*100},
 		{simCandidate(simNode3, simGPU2, 30, 5, -30*time.Second), ReasonFutureTelemetry, 0},
 		{withUtil(simCandidate(simNode3, simGPU3, 35, 0, fresh), &telemetry.Reading{
 			Value: math.NaN(), ObservedAt: testNow,
 		}), ReasonInvalidTelemetry, 0},
 
 		// gpu-node-4: boundary values and identity problems.
-		{simCandidate(simNode4, simGPU0, 40, 20, 2*time.Minute), "", 0.7*80 + 0.3*50}, // age at limit, ties node-3
-		{simCandidate(simNode4, gpu1, 80, 20, fresh), "", 0.7 * 80},                   // temperature at limit
+		{simCandidate(simNode4, simGPU0, 40, 20, 2*time.Minute), "", 0.7*80 + 0.3*100}, // age at limit, ties node-3
+		{simCandidate(simNode4, gpu1, 80, 20, fresh), "", 0.7 * 80},                    // temperature at limit
 		{simCandidate(simNode4, simGPU2, 25, 0, fresh), ReasonDuplicateGPU, 0},
 		{simCandidate(simNode4, simGPU2, 25, 0, time.Minute), ReasonDuplicateGPU, 0},
 		{simCandidate(simNode4, "", 30, 0, fresh), ReasonInvalidIdentity, 0},
@@ -146,8 +146,8 @@ func TestSimulationClusterDecision(t *testing.T) {
 		t.Fatalf("Select() unexpected error: %v", err)
 	}
 	if !got.Found || got.SelectedNode != simNode3 || got.SelectedGPU != gpu1 ||
-		math.Abs(got.Score-71) > 1e-9 {
-		t.Fatalf("Select() = {Found:%v %s/%s Score:%v}, want gpu-node-3/GPU-1 with 71",
+		math.Abs(got.Score-86) > 1e-9 {
+		t.Fatalf("Select() = {Found:%v %s/%s Score:%v}, want gpu-node-3/GPU-1 with 86",
 			got.Found, got.SelectedNode, got.SelectedGPU, got.Score)
 	}
 	if !slices.Equal(got.Rejections, wantRejections) {
@@ -173,7 +173,7 @@ func TestSimulationScenarios(t *testing.T) {
 			name:         "baseline",
 			wantNode:     simNode3,
 			wantGPU:      gpu1,
-			wantScore:    71,
+			wantScore:    86,
 			wantRejected: 10,
 		},
 		{
@@ -183,7 +183,7 @@ func TestSimulationScenarios(t *testing.T) {
 			},
 			wantNode:     simNode4,
 			wantGPU:      simGPU0,
-			wantScore:    71,
+			wantScore:    86,
 			wantRejected: 11,
 		},
 		{
@@ -191,7 +191,7 @@ func TestSimulationScenarios(t *testing.T) {
 			evaluateAt:   testNow.Add(time.Second),
 			wantNode:     simNode3,
 			wantGPU:      gpu1,
-			wantScore:    71,
+			wantScore:    86,
 			wantRejected: 11,
 		},
 		{
@@ -204,15 +204,15 @@ func TestSimulationScenarios(t *testing.T) {
 			},
 			wantNode:     simNode4,
 			wantGPU:      simGPU2,
-			wantScore:    0.7*100 + 0.3*100*55/80,
+			wantScore:    100,
 			wantRejected: 8,
 		},
 		{
-			name:         "stricter temperature limit rescales headroom",
+			name:         "stricter temperature limit moves the band",
 			request:      func(r *Request) { r.MaxTemperatureCelsius = 50 },
 			wantNode:     simNode3,
 			wantGPU:      gpu1,
-			wantScore:    0.7*80 + 0.3*20,
+			wantScore:    0.7*80 + 0.3*50,
 			wantRejected: 14, // node-1 GPU-0/1, node-2 GPU-0, node-4 GPU-1 now overheat
 		},
 		{
@@ -220,7 +220,7 @@ func TestSimulationScenarios(t *testing.T) {
 			request:      func(r *Request) { r.MaxUtilizationPercent = 100 },
 			wantNode:     simNode3,
 			wantGPU:      gpu1,
-			wantScore:    71,
+			wantScore:    86,
 			wantRejected: 9,
 		},
 	}
@@ -387,7 +387,7 @@ func TestSimulationInputOrderIndependent(t *testing.T) {
 }
 
 func TestSimulationDuplicateGPUIdentity(t *testing.T) {
-	best := simCandidate("gpu-node-9", simGPU0, 20, 0, 0) // new identity; would score 92.5
+	best := simCandidate("gpu-node-9", simGPU0, 20, 0, 0) // new identity; would score 100
 
 	tests := []struct {
 		name       string
@@ -504,6 +504,15 @@ func TestSimulationAgainstReferenceModel(t *testing.T) {
 			MaxUtilizationPercent: []float64{50, 90}[rng.IntN(2)],
 			MaxTelemetryAge:       []time.Duration{30 * time.Second, 2 * time.Minute}[rng.IntN(2)],
 		}
+		// One third without a key, one third with a key only, one
+		// third with a key and a tolerance.
+		switch rng.IntN(3) {
+		case 1:
+			req.TieBreakKey = fmt.Sprintf("workload-%d", i)
+		case 2:
+			req.TieBreakKey = fmt.Sprintf("workload-%d", i)
+			req.ScoreTolerance = []float64{0.5, 1, 2.5, 10}[rng.IntN(4)]
+		}
 		gpus := randomCluster(rng, req)
 		candidates := simCandidates(gpus)
 
@@ -526,9 +535,16 @@ func TestSimulationAgainstReferenceModel(t *testing.T) {
 }
 
 // referenceSelect derives the expected Decision from the generator's
-// ground truth without calling Filter or Select.
+// ground truth without calling Filter, Rank or Select.
+//
+// It finds the best score first, then picks, among GPUs within the
+// tolerance, the smallest (hash, NodeName, GPUUUID). The hash is
+// computed over one concatenated byte string, independently of
+// tieBreakHash.
 func referenceSelect(gpus []simGPU, req Request) Decision {
 	var want Decision
+	var eligible []telemetry.Sample
+	best := math.Inf(-1)
 	for _, g := range gpus {
 		s := g.candidate.Sample
 		if g.wantReason != "" {
@@ -537,21 +553,49 @@ func referenceSelect(gpus []simGPU, req Request) Decision {
 			})
 			continue
 		}
+		eligible = append(eligible, s)
+		best = math.Max(best, referenceScore(s, req))
+	}
+	slices.SortFunc(want.Rejections, compareRejections)
 
-		score := Score(s.TemperatureCelsius.Value, s.UtilizationPercent.Value, req.MaxTemperatureCelsius)
+	var winnerHash uint64
+	for _, s := range eligible {
+		score := referenceScore(s, req)
+		// Scores and the threshold sit on the 1e-6 grid.
+		if math.Round(score*1e6) < math.Round((best-req.ScoreTolerance)*1e6) {
+			continue
+		}
+		h := referenceHash(req.TieBreakKey, s.NodeName, s.GPUUUID)
 		better := !want.Found ||
-			score > want.Score ||
-			score == want.Score && (s.NodeName < want.SelectedNode ||
+			h < winnerHash ||
+			h == winnerHash && (s.NodeName < want.SelectedNode ||
 				s.NodeName == want.SelectedNode && s.GPUUUID < want.SelectedGPU)
 		if better {
 			want.Found = true
 			want.SelectedNode = s.NodeName
 			want.SelectedGPU = s.GPUUUID
 			want.Score = score
+			winnerHash = h
 		}
 	}
-	slices.SortFunc(want.Rejections, compareRejections)
 	return want
+}
+
+func referenceScore(s telemetry.Sample, req Request) float64 {
+	return Score(s.TemperatureCelsius.Value, s.UtilizationPercent.Value, req.MaxTemperatureCelsius)
+}
+
+// referenceHash is FNV-1a 64 written out by hand, or 0 without a key.
+func referenceHash(key, node, gpu string) uint64 {
+	if key == "" {
+		return 0
+	}
+	h := uint64(14695981039346656037)
+	for _, b := range []byte(key + "\x00" + node + "\x00" + gpu) {
+		h ^= uint64(b)
+		h *= 1099511628211
+	}
+	return h
 }
 
 type simKind int
@@ -671,8 +715,9 @@ func randomGPU(rng *rand.Rand, node, uuid string, req Request) simGPU {
 //   - Found is true exactly when at least one candidate is eligible.
 //   - Found=false keeps the selection fields at their zero values.
 //   - The selected GPU is eligible, never rejected, its Score matches
-//     scoreCandidate, and no eligible GPU beats it on score or on the
-//     NodeName/GPUUUID tie-break.
+//     scoreCandidate and is within ScoreTolerance of the best score,
+//     and no eligible GPU within the tolerance comes before it in
+//     tie-break order.
 func checkDecisionInvariants(
 	t *testing.T,
 	candidates []Candidate,
@@ -704,6 +749,17 @@ func checkDecisionInvariants(
 		return
 	}
 
+	best := math.Inf(-1)
+	for _, c := range filtered.Eligible {
+		best = math.Max(best, scoreCandidate(c, req))
+	}
+	threshold := roundScore(best - req.ScoreTolerance)
+	if d.Score < threshold {
+		t.Fatalf("Decision.Score = %v, below best %v − tolerance %v", d.Score, best, req.ScoreTolerance)
+	}
+	winner := Candidate{Sample: telemetry.Sample{NodeName: d.SelectedNode, GPUUUID: d.SelectedGPU}}
+	winnerHash := tieBreakHash(req.TieBreakKey, winner)
+
 	selected := false
 	for _, c := range filtered.Eligible {
 		s := c.Sample
@@ -715,11 +771,12 @@ func checkDecisionInvariants(
 			}
 			continue
 		}
-		if score > d.Score ||
-			score == d.Score && compareCandidates(c, Candidate{Sample: telemetry.Sample{
-				NodeName: d.SelectedNode, GPUUUID: d.SelectedGPU,
-			}}) < 0 {
-			t.Fatalf("%s/%s (score %v) should have beaten %s/%s (score %v)",
+		if score < threshold {
+			continue
+		}
+		h := tieBreakHash(req.TieBreakKey, c)
+		if h < winnerHash || h == winnerHash && compareCandidates(c, winner) < 0 {
+			t.Fatalf("%s/%s (score %v) comes before %s/%s (score %v) in tie-break order",
 				s.NodeName, s.GPUUUID, score, d.SelectedNode, d.SelectedGPU, d.Score)
 		}
 	}

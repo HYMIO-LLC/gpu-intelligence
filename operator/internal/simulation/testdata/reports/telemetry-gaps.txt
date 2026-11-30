@@ -2,15 +2,15 @@ Fixture:   telemetry-gaps
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 85 °C, max 80 %, max age 1m0s
 
-Selected gap-node-3/GPU-0 with score 81.000; 6 of 16 candidates eligible, 10 rejected. It leads gap-node-3/GPU-3 (64.000) by 17.000.
+Selected gap-node-3/GPU-0 with score 93.000; 6 of 16 candidates eligible, 10 rejected. It leads gap-node-2/GPU-3 (81.500) by 11.500.
 
 Eligible (6):
   RANK  NODE        GPU    SCORE   TEMP °C  UTIL %  NOTE
-  1     gap-node-3  GPU-0  81.000  34       10      selected
-  2     gap-node-3  GPU-3  64.000  42.5     30
-  3     gap-node-2  GPU-3  62.000  68       20
-  4     gap-node-2  GPU-2  54.000  51       40
-  5     gap-node-4  GPU-1  44.000  59.5     50
+  1     gap-node-3  GPU-0  93.000  34       10      selected
+  2     gap-node-2  GPU-3  81.500  68       20
+  3     gap-node-3  GPU-3  79.000  42.5     30
+  4     gap-node-2  GPU-2  72.000  51       40
+  5     gap-node-4  GPU-1  65.000  59.5     50
   6     gap-node-4  GPU-2  14.000  85       80
 
 Rejected (10):

@@ -1,8 +1,10 @@
 # Scheduling Engine v0.2 — Scoring and Tie-Break Design
 
-Status: **design approved 11/27, not implemented.** Implementation is
-planned for Week 8. Until then the code follows the v0.1 contract in
-`docs/design/week6/scheduling-foundation.md`.
+Status: **design approved 11/27, implemented 11/30 (Week 8 Day 1).**
+The v0.1 contract it replaces is in
+`docs/design/week6/scheduling-foundation.md`. Decisions on the open
+questions, implementation notes and validation results are at the end
+of this document.
 
 ## Motivation
 
@@ -175,10 +177,8 @@ top two changed the winner.
 A tolerance with an empty key makes more GPUs tie and then always
 picks the alphabetically first, making Problem 2 worse.
 
-Proposed: `Request.Validate()` rejects `ScoreTolerance > 0` with an
-empty `TieBreakKey` (wrapping `ErrInvalidRequest`). Still open for
-review (see Open Questions); the alternative is to allow it and
-document the risk.
+Decided 11/30: `Request.Validate()` rejects `ScoreTolerance > 0` with
+an empty `TieBreakKey` (wrapping `ErrInvalidRequest`).
 
 ### Choosing a value
 
@@ -266,12 +266,77 @@ Code that must change when v0.2 is implemented:
 | Comfort band | 40 °C / 21 % beats 79 °C / 0 %; scores non-increasing in temperature |
 | Validation | Tolerance < 0, > 10, NaN, Inf, or > 0 without key is rejected |
 
-## Open Questions
+## Decisions (11/30)
 
-1. Reject `ScoreTolerance > 0` without a key (proposed), or allow it?
-2. Band width 20 °C: keep as a constant, or make it a Request field
-   later once real GPU data exists?
-3. Upper bound 10 points for the tolerance: enough?
-4. Week 8 schedule: v0.2 needs about one day. Proposed: Week 8 Day 1
-   implements v0.2, and the capacity model tasks move one day later,
-   or the Day 5 review absorbs the slack.
+| # | Question | Decision |
+|---|---|---|
+| 1 | Tolerance without a key | Rejected by `Request.Validate` (wraps `ErrInvalidRequest`) |
+| 2 | Band width | Exported constant `TemperatureComfortBandCelsius = 20`, not a Request field |
+| 3 | Tolerance upper bound | `MaxScoreTolerance = 10` |
+| 4 | Week 8 schedule | v0.2 on Day 1; capacity tasks move one day later, the Day 5 review absorbs the slack |
+
+## Implementation Notes
+
+| Area | Implementation |
+|---|---|
+| `scoring.go` | Band constant; `roundScore` shared by `Score` and `Rank` |
+| `rank.go` | `Rank`, `Ranked`, `tieBreakHash`. The top-group threshold `best − tolerance` is rounded to the 1e-6 score grid, so a GPU exactly `tolerance` behind stays in the group (97.9 − 2.1 is 95.80000000000001 in float64) |
+| `engine.go` | `Select` = Filter → Rank → first entry |
+| `filter.go` | `ScoreTolerance` checks in `Validate` |
+| `Rank` input | Does not validate the request; a negative or non-finite tolerance is treated as 0 |
+| Hash | FNV-1a 64 over `key ‖ 0x00 ‖ NodeName ‖ 0x00 ‖ GPUUUID`; pinned by `TestTieBreakHashIsStable`; an empty key hashes to 0 |
+| `simulation` | Runner uses `scheduling.Rank`; text report shows key and tolerance on the Request line when set |
+| Log line | 16 keys at most (the draft said 15): `scoreTolerance` and `tieBreakKeySet` are always present. `margin` is negative when the tolerance picks a GPU below the runner-up |
+
+Tests added: `rank_test.go` (ordering, top group, tolerance boundary,
+order independence, stable hash, key spread), Validate boundaries for
+the new fields, a reference model that covers keys and tolerances (500
+random clusters), and three fixtures.
+
+## Validation Results (11/30)
+
+Numbers from `testdata/reports/bias-stability.txt` (seed 20261127,
+2000 clusters per scenario, same clusters for every configuration).
+
+| Check | Target | Result |
+|---|---|---|
+| Existing tests | Pass with recomputed scores | Pass |
+| Tolerance 0, empty key | Same winner as v0.1 | Same winner on all 11 existing fixtures |
+| Same key, shuffled input | Identical Decision and report | Pass (permutation and shuffle tests) |
+| Idle, key per decision | Each Node 25 % ± 5 % | 22.1 / 25.4 / 26.8 / 25.7 % (v0.1: 58.4 % for node-a) |
+| Comfort band | 40 °C / 21 % beats 79 °C / 0 % | 85.3 vs 71.5 |
+| Validation | Bad tolerances rejected | Pass |
+| Flip rate, idle | ≤ 32.75 % (half of 65.5 %) | Met at tolerance 1 (19.8 %); 0 % at tolerance 2 |
+| Flip rate, busy | ≤ 4.2 % (half of 8.4 %) | **Not met** at any tolerance 0–3 |
+
+GPU-level flip rate after one scrape of noise, with a key per
+workload:
+
+| Tolerance | Busy | Idle |
+|---|---|---|
+| no key | 11.6 % | 38.0 % |
+| 0 | 11.5 % | 40.6 % |
+| 1 | 9.8 % | 19.8 % |
+| 2 | 9.6 % | 0.0 % |
+| 3 | 9.1 % | 0.0 % |
+
+Mean score given up at tolerance 3: 0.401 points (busy), 0 (idle).
+
+### Open finding: busy clusters flap more than in v0.1
+
+Inside the band 1 °C is worth 1.5 points instead of 0.375, so the
+±1 °C scrape noise moves scores about as much as ±2 % utilization.
+Busy clusters flip 11.6 % instead of 8.4 %. A tolerance helps little
+there: noise moves GPUs in and out of the top group, and a GPU that
+enters with an earlier hash takes over. Pinned by
+`TestBiasBandRaisesBusyFlips`.
+
+The stateless engine cannot remove this alone. Candidates for review:
+
+1. Smooth the inputs: query averaged readings (for example
+   `avg_over_time` over 1–2 minutes) in the Week 9 snapshot adapter.
+2. Let the caller name the current placement in the Week 10 decision
+   API and prefer it while it stays in the top group.
+
+Until then the default tolerance stays 0 and no operating value is
+recommended.

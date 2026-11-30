@@ -14,7 +14,8 @@ const DecisionLogMessage = "GPU scheduling decision"
 //
 // The set of keys is bounded: it never lists every GPU, so a line stays
 // small on large clusters. Per-GPU ranking and rejection details stay in
-// the Report. No key or value describes memory or free capacity.
+// the Report. No key or value describes memory or free capacity. The
+// tie-break key itself is not logged, only whether one was set.
 func (r Report) LogValues() []any {
 	kv := []any{
 		"fixture", r.Fixture,
@@ -24,6 +25,8 @@ func (r Report) LogValues() []any {
 		"eligible", len(r.Ranking),
 		"rejected", len(r.Rejected),
 		"reasons", r.Reasons,
+		"scoreTolerance", r.Request.ScoreTolerance,
+		"tieBreakKeySet", r.Request.TieBreakKey != "",
 	}
 
 	if !r.Found {
@@ -36,13 +39,15 @@ func (r Report) LogValues() []any {
 		"selectedGPU", sel.GPUUUID,
 		"score", sel.Score,
 	)
+	// margin is the selected score minus the runner-up score. With a
+	// score tolerance it can be negative.
 	if len(r.Ranking) > 1 {
 		next := r.Ranking[1]
 		kv = append(kv,
 			"runnerUpNode", next.NodeName,
 			"runnerUpGPU", next.GPUUUID,
 			"margin", math.Round((sel.Score-next.Score)*1e6)/1e6,
-			"tied", next.TiedWithPrevious,
+			"topGroup", topGroupSize(r.Ranking),
 		)
 	}
 	return kv

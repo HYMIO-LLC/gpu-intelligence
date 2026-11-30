@@ -12,41 +12,43 @@
     "rank": 1,
     "nodeName": "gap-node-3",
     "gpuUUID": "GPU-0",
-    "score": 81,
+    "score": 93,
     "temperatureCelsius": 34,
-    "utilizationPercent": 10
+    "utilizationPercent": 10,
+    "topGroup": true
   },
-  "summary": "Selected gap-node-3/GPU-0 with score 81.000; 6 of 16 candidates eligible, 10 rejected. It leads gap-node-3/GPU-3 (64.000) by 17.000.",
+  "summary": "Selected gap-node-3/GPU-0 with score 93.000; 6 of 16 candidates eligible, 10 rejected. It leads gap-node-2/GPU-3 (81.500) by 11.500.",
   "ranking": [
     {
       "rank": 1,
       "nodeName": "gap-node-3",
       "gpuUUID": "GPU-0",
-      "score": 81,
+      "score": 93,
       "temperatureCelsius": 34,
-      "utilizationPercent": 10
+      "utilizationPercent": 10,
+      "topGroup": true
     },
     {
       "rank": 2,
-      "nodeName": "gap-node-3",
+      "nodeName": "gap-node-2",
       "gpuUUID": "GPU-3",
-      "score": 64,
-      "temperatureCelsius": 42.5,
-      "utilizationPercent": 30
+      "score": 81.5,
+      "temperatureCelsius": 68,
+      "utilizationPercent": 20
     },
     {
       "rank": 3,
-      "nodeName": "gap-node-2",
+      "nodeName": "gap-node-3",
       "gpuUUID": "GPU-3",
-      "score": 62,
-      "temperatureCelsius": 68,
-      "utilizationPercent": 20
+      "score": 79,
+      "temperatureCelsius": 42.5,
+      "utilizationPercent": 30
     },
     {
       "rank": 4,
       "nodeName": "gap-node-2",
       "gpuUUID": "GPU-2",
-      "score": 54,
+      "score": 72,
       "temperatureCelsius": 51,
       "utilizationPercent": 40
     },
@@ -54,7 +56,7 @@
       "rank": 5,
       "nodeName": "gap-node-4",
       "gpuUUID": "GPU-1",
-      "score": 44,
+      "score": 65,
       "temperatureCelsius": 59.5,
       "utilizationPercent": 50
     },

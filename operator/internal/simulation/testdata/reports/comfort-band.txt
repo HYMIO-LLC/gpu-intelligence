@@ -1,0 +1,18 @@
+Fixture:   comfort-band
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+Selected band-node-1/GPU-2 with score 96.500; 6 of 6 candidates eligible, 0 rejected. 2 GPUs tie at 96.500; the tie-break (NodeName, then GPUUUID) chose it.
+
+Eligible (6):
+  RANK  NODE         GPU    SCORE   TEMP °C  UTIL %  NOTE
+  1     band-node-1  GPU-2  96.500  60       5       selected
+  2     band-node-1  GPU-4  96.500  30       5       top group, not chosen
+  3     band-node-1  GPU-3  95.000  61       5
+  4     band-node-1  GPU-1  85.300  40       21
+  5     band-node-1  GPU-0  71.500  79       0
+  6     band-node-1  GPU-5  70.000  80       0
+
+Rejected (0):
+
+Expectations: PASS

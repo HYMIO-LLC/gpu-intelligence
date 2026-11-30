@@ -2,18 +2,18 @@ Fixture:   conflicting-samples
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s
 
-Selected dup-node-3/GPU-3a with score 71.000; 8 of 17 candidates eligible, 9 rejected. It leads dup-node-2/GPU-2a (66.750) by 4.250.
+Selected dup-node-3/GPU-3a with score 86.000; 8 of 17 candidates eligible, 9 rejected. It leads dup-node-2/GPU-2a (82.500) by 3.500.
 
 Eligible (8):
   RANK  NODE        GPU         SCORE   TEMP °C  UTIL %  NOTE
-  1     dup-node-3  GPU-3a      71.000  40       20      selected
-  2     dup-node-2  GPU-2a      66.750  42       25
-  3     dup-node-3  GPU-3b      61.000  48       30
-  4     dup-node-1  GPU-1e      60.250  50       30
-  5     dup-node-3  GPU-3c      54.875  55       35
-  6     dup-node-1  GPU-1d      53.250  50       40
-  7     dup-node-2  GPU-shared  42.500  60       50
-  8     dup-node-3  GPU-shared  42.500  60       50      tied, lost tie-break
+  1     dup-node-3  GPU-3a      86.000  40       20      selected
+  2     dup-node-2  GPU-2a      82.500  42       25
+  3     dup-node-1  GPU-1e      79.000  50       30
+  4     dup-node-3  GPU-3b      79.000  48       30
+  5     dup-node-3  GPU-3c      75.500  55       35
+  6     dup-node-1  GPU-1d      72.000  50       40
+  7     dup-node-2  GPU-shared  65.000  60       50
+  8     dup-node-3  GPU-shared  65.000  60       50
 
 Rejected (9):
   NODE        GPU     REASON           DETAIL

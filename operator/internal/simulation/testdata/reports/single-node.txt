@@ -2,14 +2,14 @@ Fixture:   single-node
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s
 
-Selected kind-worker/GPU-2 with score 50.500; 4 of 8 candidates eligible, 4 rejected. It leads kind-worker/GPU-7 (49.475) by 1.025.
+Selected kind-worker/GPU-2 with score 68.500; 4 of 8 candidates eligible, 4 rejected. It leads kind-worker/GPU-7 (67.100) by 1.400.
 
 Eligible (4):
   RANK  NODE         GPU    SCORE   TEMP °C  UTIL %  NOTE
-  1     kind-worker  GPU-2  50.500  48       45      selected
-  2     kind-worker  GPU-7  49.475  47       47
-  3     kind-worker  GPU-5  42.375  51       55
-  4     kind-worker  GPU-0  39.250  50       60
+  1     kind-worker  GPU-2  68.500  48       45      selected
+  2     kind-worker  GPU-7  67.100  47       47
+  3     kind-worker  GPU-5  61.500  51       55
+  4     kind-worker  GPU-0  58.000  50       60
 
 Rejected (4):
   NODE         GPU    REASON               DETAIL

@@ -1,7 +1,7 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 11/27 (end of Week 7). Describes what is implemented
-(v0.1), what is designed (v0.2), and where later weeks plug in.
+Status as of 11/30 (Week 8 Day 1). Describes what is implemented
+(v0.2) and where later weeks plug in.
 
 Related documents:
 
@@ -10,7 +10,8 @@ Related documents:
 | `docs/design/gpu-telemetry-architecture.md` | Telemetry model and Prometheus client (Week 3) |
 | `docs/design/week6/scheduling-foundation.md` | v0.1 engine contract: Filter, Score, Select |
 | `docs/design/week7/simulation-fixtures.md` | Fixtures, runner, conflict policy, decision log, bias review |
-| `docs/design/week7/scheduling-v0.2-design.md` | Approved v0.2 scoring and tie-break changes |
+| `docs/design/week7/scheduling-v0.2-design.md` | v0.2 scoring and tie-break contract, validation results |
+| `docs/design/week8/capacity-model.md` | Week 8 log: v0.2 implementation, capacity model |
 | `docs/architecture/*` | System diagrams (Oct). They do not yet show the scheduling subsystem |
 
 ## Purpose
@@ -36,7 +37,7 @@ reserves GPUs or modifies Kubernetes objects.
                  │ internal/scheduling                        │
                  │  Request.Validate                          │
                  │  Filter  → Eligible + Rejections           │
-                 │  Score   (Rank in v0.2)                    │
+                 │  Score, Rank                               │
                  │  Engine.Select → Decision                  │
                  └───────────────┬────────────────────────────┘
                                  │ telemetry.Sample, Reading
@@ -69,12 +70,12 @@ Candidates ─────┴─► Filter (8 ordered checks, fail closed)
                                │
                                ▼
                          Score each (0–100, rounded to 1e-6)
+                         band = min(20 °C, maxTemp)
                                │
                                ▼
-                         Order and select
-                           v0.1: highest score, ties by NodeName, GPUUUID
-                           v0.2: top group within ScoreTolerance,
-                                 tie-break by hash(TieBreakKey) then names
+                         Rank: top group within ScoreTolerance first,
+                               tie-break by hash(TieBreakKey) then names;
+                               select the first
                                │
                                ▼
                          Decision{Found, SelectedNode, SelectedGPU,
@@ -85,7 +86,7 @@ Candidates ─────┴─► Filter (8 ordered checks, fail closed)
 
 ## Invariants
 
-These hold in v0.1 and must keep holding in v0.2:
+These held in v0.1 and hold in v0.2:
 
 1. Fail closed: missing, invalid, stale, future-dated, duplicated or
    badly identified telemetry is never selected.
@@ -109,33 +110,34 @@ These hold in v0.1 and must keep holding in v0.2:
 | Summary | One sentence: winner and margin or tie, or no-selection reason counts |
 | No-selection cause | `NoCandidates`, `TelemetryUnavailable`, `LimitsExceeded`, `Mixed` |
 | Expectation | Comparison with the fixture's expected outcome |
-| `LogValues()` | One bounded structured log line per decision (≤ 15 keys) |
+| `LogValues()` | One bounded structured log line per decision (≤ 16 keys); the tie-break key is not logged |
 
-The runner refuses to explain a decision its own ranking cannot
-reproduce. In v0.2 it uses `scheduling.Rank` instead of its own sort.
+The runner builds its ranking with `scheduling.Rank` and refuses to
+explain a decision that disagrees with it, so other `Engine`
+implementations are still checked.
 
 ## Test Layers
 
 | Layer | Where | Proves |
 |---|---|---|
-| Unit | `scheduling/*_test.go` | Every validation boundary, rejection reason, score formula, tie-break, 100 % statements |
-| Simulation (Go) | `scheduling/simulation_test.go` | Multi-node clusters, reference model on 500 random clusters |
-| Fixtures (data) | `simulation/testdata/fixtures` + `dataset_test.go` | 11 scenarios checked against the real engine; dataset coverage |
+| Unit | `scheduling/*_test.go` | Every validation boundary, rejection reason, score formula, comfort band, ranking, hash tie-break, tolerance, 100 % statements |
+| Simulation (Go) | `scheduling/simulation_test.go` | Multi-node clusters, reference model with keys and tolerances on 500 random clusters |
+| Fixtures (data) | `simulation/testdata/fixtures` + `dataset_test.go` | 14 scenarios checked against the real engine; dataset coverage |
 | Report goldens | `simulation/testdata/reports` | Explanation output is reviewed and stable |
 | Order and conflicts | `permutation_test.go` | Report-level order independence, 40,320 exhaustive orders |
-| Bias and stability | `analysis_test.go` | Measured fairness and flapping; numbers pinned in a golden file |
+| Bias and stability | `analysis_test.go` | Fairness and flapping with and without key, tolerance sweep; numbers pinned in a golden file |
 | CLI | `cmd/scheduling-sim` | Exit codes and output formats |
 
 ## Roadmap Integration
 
 | Week | Change | Touches |
 |---|---|---|
-| 8 | v0.2 scoring, tie-break key, tolerance, `Rank` | `scheduling`, `simulation` |
+| 8 | v0.2 scoring, tie-break key, tolerance, `Rank` (done, Day 1) | `scheduling`, `simulation` |
 | 8 | Capacity model: total / used / reserved / requested memory (MiB), unknown capacity fails closed | `telemetry` model, new Filter check, fixtures |
 | 8 | Reservation and double-allocation design (document only) | design |
-| 9 | Node snapshot adapter: Node/GPU identity mapping (decides shared UUID policy), read-only Node list, Candidates at a fixed `now` | new adapter package, RBAC review |
+| 9 | Node snapshot adapter: Node/GPU identity mapping (decides shared UUID policy), read-only Node list, Candidates at a fixed `now`; consider smoothed readings | new adapter package, RBAC review |
 | 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
-| 10 | Decision API, `TieBreakKey` source, metrics from the Week 7 draft, benchmarks | controller or API layer |
+| 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |
 
 ## Known Gaps
@@ -143,6 +145,7 @@ reproduce. In v0.2 it uses `scheduling.Rank` instead of its own sort.
 | Gap | Owner |
 |---|---|
 | Same GPU UUID on two Nodes treated as two GPUs | Week 9 identity mapping |
+| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 smoothing or Week 10 current placement |
 | Memory reading freshness not checked | Week 8 capacity model |
 | No reservation: concurrent decisions can pick the same GPU | Week 8 design |
 | Whitespace-only identity accepted | Review |

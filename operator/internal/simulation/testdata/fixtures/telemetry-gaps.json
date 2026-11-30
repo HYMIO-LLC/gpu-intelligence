@@ -20,18 +20,18 @@
       "gpus": [
         {"uuid": "GPU-0", "note": "temperature only", "temperatureCelsius": {"value": 51, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}},
         {"uuid": "GPU-1", "note": "utilization and memory only", "utilizationPercent": {"value": 40, "age": "15s"}, "memoryUsedMiB": {"value": 8192, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}},
-        {"uuid": "GPU-2", "note": "no memory reading; memory is optional", "temperatureCelsius": {"value": 51, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "expect": {"score": 54.0}},
-        {"uuid": "GPU-3", "temperatureCelsius": {"value": 68, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "memoryUsedMiB": {"value": 30000, "age": "15s"}, "expect": {"score": 62.0}}
+        {"uuid": "GPU-2", "note": "no memory reading; memory is optional", "temperatureCelsius": {"value": 51, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "expect": {"score": 72.0}},
+        {"uuid": "GPU-3", "temperatureCelsius": {"value": 68, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "memoryUsedMiB": {"value": 30000, "age": "15s"}, "expect": {"score": 81.5}}
       ]
     },
     {
       "name": "gap-node-3",
       "note": "Prometheus scrape lag",
       "gpus": [
-        {"uuid": "GPU-0", "note": "age exactly at the limit", "temperatureCelsius": {"value": 34, "age": "1m"}, "utilizationPercent": {"value": 10, "age": "1m"}, "expect": {"score": 81.0}},
+        {"uuid": "GPU-0", "note": "age exactly at the limit", "temperatureCelsius": {"value": 34, "age": "1m"}, "utilizationPercent": {"value": 10, "age": "1m"}, "expect": {"score": 93.0}},
         {"uuid": "GPU-1", "temperatureCelsius": {"value": 34, "age": "1m1s"}, "utilizationPercent": {"value": 0, "age": "1m1s"}, "expect": {"reason": "StaleTelemetry"}},
         {"uuid": "GPU-2", "note": "utilization scrape lagging", "temperatureCelsius": {"value": 40, "age": "5s"}, "utilizationPercent": {"value": 5, "age": "90s"}, "expect": {"reason": "StaleTelemetry"}},
-        {"uuid": "GPU-3", "temperatureCelsius": {"value": 42.5, "age": "20s"}, "utilizationPercent": {"value": 30, "age": "20s"}, "expect": {"score": 64.0}}
+        {"uuid": "GPU-3", "temperatureCelsius": {"value": 42.5, "age": "20s"}, "utilizationPercent": {"value": 30, "age": "20s"}, "expect": {"score": 79.0}}
       ]
     },
     {
@@ -39,11 +39,11 @@
       "note": "Node clock skew",
       "gpus": [
         {"uuid": "GPU-0", "note": "one second in the future", "temperatureCelsius": {"value": 34, "age": "-1s"}, "utilizationPercent": {"value": 5, "age": "-1s"}, "expect": {"reason": "FutureTelemetry"}},
-        {"uuid": "GPU-1", "note": "absolute timestamps, 30s old", "temperatureCelsius": {"value": 59.5, "observedAt": "2026-10-29T11:59:30Z"}, "utilizationPercent": {"value": 50, "observedAt": "2026-10-29T11:59:30Z"}, "expect": {"score": 44.0}},
+        {"uuid": "GPU-1", "note": "absolute timestamps, 30s old", "temperatureCelsius": {"value": 59.5, "observedAt": "2026-10-29T11:59:30Z"}, "utilizationPercent": {"value": 50, "observedAt": "2026-10-29T11:59:30Z"}, "expect": {"score": 65.0}},
         {"uuid": "GPU-2", "note": "exactly at both limits", "temperatureCelsius": {"value": 85, "age": "15s"}, "utilizationPercent": {"value": 80, "age": "15s"}, "expect": {"score": 14.0}},
         {"uuid": "GPU-3", "temperatureCelsius": {"value": 76.5, "age": "15s"}, "utilizationPercent": {"value": 81, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}}
       ]
     }
   ],
-  "expect": {"found": true, "selectedNode": "gap-node-3", "selectedGPU": "GPU-0", "score": 81.0}
+  "expect": {"found": true, "selectedNode": "gap-node-3", "selectedGPU": "GPU-0", "score": 93.0}
 }

@@ -7,16 +7,16 @@
     {
       "name": "kind-worker",
       "gpus": [
-        {"uuid": "GPU-0", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 60, "age": "15s"}, "expect": {"score": 39.25}},
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 60, "age": "15s"}, "expect": {"score": 58.0}},
         {"uuid": "GPU-1", "note": "idle but stale", "temperatureCelsius": {"value": 52, "age": "3m"}, "utilizationPercent": {"value": 0, "age": "3m"}, "expect": {"reason": "StaleTelemetry"}},
-        {"uuid": "GPU-2", "temperatureCelsius": {"value": 48, "age": "15s"}, "utilizationPercent": {"value": 45, "age": "15s"}, "expect": {"score": 50.5}},
+        {"uuid": "GPU-2", "temperatureCelsius": {"value": 48, "age": "15s"}, "utilizationPercent": {"value": 45, "age": "15s"}, "expect": {"score": 68.5}},
         {"uuid": "GPU-3", "temperatureCelsius": {"value": 83, "age": "15s"}, "utilizationPercent": {"value": 10, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
         {"uuid": "GPU-4", "temperatureCelsius": {"value": 49, "age": "15s"}, "utilizationPercent": {"value": 91, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}},
-        {"uuid": "GPU-5", "temperatureCelsius": {"value": 51, "age": "15s"}, "utilizationPercent": {"value": 55, "age": "15s"}, "expect": {"score": 42.375}},
+        {"uuid": "GPU-5", "temperatureCelsius": {"value": 51, "age": "15s"}, "utilizationPercent": {"value": 55, "age": "15s"}, "expect": {"score": 61.5}},
         {"uuid": "GPU-6", "note": "memory reading only", "memoryUsedMiB": {"value": 1024, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}},
-        {"uuid": "GPU-7", "temperatureCelsius": {"value": 47, "age": "15s"}, "utilizationPercent": {"value": 47, "age": "15s"}, "expect": {"score": 49.475}}
+        {"uuid": "GPU-7", "temperatureCelsius": {"value": 47, "age": "15s"}, "utilizationPercent": {"value": 47, "age": "15s"}, "expect": {"score": 67.1}}
       ]
     }
   ],
-  "expect": {"found": true, "selectedNode": "kind-worker", "selectedGPU": "GPU-2", "score": 50.5}
+  "expect": {"found": true, "selectedNode": "kind-worker", "selectedGPU": "GPU-2", "score": 68.5}
 }

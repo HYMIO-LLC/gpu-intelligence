@@ -20,48 +20,48 @@
       "gpus": [
         {"uuid": "GPU-a2-0", "temperatureCelsius": {"value": 84, "age": "15s"}, "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
         {"uuid": "GPU-a2-1", "temperatureCelsius": {"value": 86, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
-        {"uuid": "GPU-a2-2", "temperatureCelsius": {"value": 79, "age": "15s"}, "utilizationPercent": {"value": 25, "age": "15s"}, "expect": {"score": 52.875}},
+        {"uuid": "GPU-a2-2", "temperatureCelsius": {"value": 79, "age": "15s"}, "utilizationPercent": {"value": 25, "age": "15s"}, "expect": {"score": 54.0}},
         {"uuid": "GPU-a2-3", "note": "also over the utilization limit; temperature is checked first", "temperatureCelsius": {"value": 82, "age": "15s"}, "utilizationPercent": {"value": 98, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}}
       ]
     },
     {
       "name": "rack-b-node-1",
       "gpus": [
-        {"uuid": "GPU-b1-0", "temperatureCelsius": {"value": 62, "age": "30s"}, "utilizationPercent": {"value": 45, "age": "30s"}, "memoryUsedMiB": {"value": 40960, "age": "30s"}, "expect": {"score": 45.25}},
-        {"uuid": "GPU-b1-1", "temperatureCelsius": {"value": 58, "age": "30s"}, "utilizationPercent": {"value": 35, "age": "30s"}, "memoryUsedMiB": {"value": 20480, "age": "30s"}, "expect": {"score": 53.75}},
-        {"uuid": "GPU-b1-2", "temperatureCelsius": {"value": 66, "age": "30s"}, "utilizationPercent": {"value": 70, "age": "30s"}, "memoryUsedMiB": {"value": 61440, "age": "30s"}, "expect": {"score": 26.25}},
+        {"uuid": "GPU-b1-0", "temperatureCelsius": {"value": 62, "age": "30s"}, "utilizationPercent": {"value": 45, "age": "30s"}, "memoryUsedMiB": {"value": 40960, "age": "30s"}, "expect": {"score": 65.5}},
+        {"uuid": "GPU-b1-1", "temperatureCelsius": {"value": 58, "age": "30s"}, "utilizationPercent": {"value": 35, "age": "30s"}, "memoryUsedMiB": {"value": 20480, "age": "30s"}, "expect": {"score": 75.5}},
+        {"uuid": "GPU-b1-2", "temperatureCelsius": {"value": 66, "age": "30s"}, "utilizationPercent": {"value": 70, "age": "30s"}, "memoryUsedMiB": {"value": 61440, "age": "30s"}, "expect": {"score": 42.0}},
         {"uuid": "GPU-b1-3", "temperatureCelsius": {"value": 60, "age": "30s"}, "utilizationPercent": {"value": 93, "age": "30s"}, "memoryUsedMiB": {"value": 79872, "age": "30s"}, "expect": {"reason": "UtilizationExceeded"}}
       ]
     },
     {
       "name": "rack-b-node-2",
       "gpus": [
-        {"uuid": "GPU-b2-0", "temperatureCelsius": {"value": 55, "age": "15s"}, "utilizationPercent": {"value": 30, "age": "15s"}, "expect": {"score": 58.375}},
-        {"uuid": "GPU-b2-1", "temperatureCelsius": {"value": 57, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "expect": {"score": 50.625}},
-        {"uuid": "GPU-b2-2", "temperatureCelsius": {"value": 61, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 42.125}},
-        {"uuid": "GPU-b2-3", "temperatureCelsius": {"value": 64, "age": "15s"}, "utilizationPercent": {"value": 60, "age": "15s"}, "expect": {"score": 34.0}}
+        {"uuid": "GPU-b2-0", "temperatureCelsius": {"value": 55, "age": "15s"}, "utilizationPercent": {"value": 30, "age": "15s"}, "expect": {"score": 79.0}},
+        {"uuid": "GPU-b2-1", "temperatureCelsius": {"value": 57, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "expect": {"score": 72.0}},
+        {"uuid": "GPU-b2-2", "temperatureCelsius": {"value": 61, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 63.5}},
+        {"uuid": "GPU-b2-3", "temperatureCelsius": {"value": 64, "age": "15s"}, "utilizationPercent": {"value": 60, "age": "15s"}, "expect": {"score": 52.0}}
       ]
     },
     {
       "name": "rack-c-node-1",
       "note": "cold aisle, busy training job",
       "gpus": [
-        {"uuid": "GPU-c1-0", "temperatureCelsius": {"value": 45, "age": "10s"}, "utilizationPercent": {"value": 85, "age": "10s"}, "expect": {"score": 23.625}},
-        {"uuid": "GPU-c1-1", "note": "exactly at the utilization limit", "temperatureCelsius": {"value": 47, "age": "10s"}, "utilizationPercent": {"value": 90, "age": "10s"}, "expect": {"score": 19.375}},
+        {"uuid": "GPU-c1-0", "temperatureCelsius": {"value": 45, "age": "10s"}, "utilizationPercent": {"value": 85, "age": "10s"}, "expect": {"score": 40.5}},
+        {"uuid": "GPU-c1-1", "note": "exactly at the utilization limit", "temperatureCelsius": {"value": 47, "age": "10s"}, "utilizationPercent": {"value": 90, "age": "10s"}, "expect": {"score": 37.0}},
         {"uuid": "GPU-c1-2", "temperatureCelsius": {"value": 44, "age": "10s"}, "utilizationPercent": {"value": 92, "age": "10s"}, "expect": {"reason": "UtilizationExceeded"}},
-        {"uuid": "GPU-c1-3", "temperatureCelsius": {"value": 46, "age": "10s"}, "utilizationPercent": {"value": 88, "age": "10s"}, "expect": {"score": 21.15}}
+        {"uuid": "GPU-c1-3", "temperatureCelsius": {"value": 46, "age": "10s"}, "utilizationPercent": {"value": 88, "age": "10s"}, "expect": {"score": 38.4}}
       ]
     },
     {
       "name": "rack-c-node-2",
       "note": "cold aisle, mostly free",
       "gpus": [
-        {"uuid": "GPU-c2-0", "temperatureCelsius": {"value": 40, "age": "45s"}, "utilizationPercent": {"value": 20, "age": "45s"}, "expect": {"score": 71.0}},
-        {"uuid": "GPU-c2-1", "temperatureCelsius": {"value": 42, "age": "45s"}, "utilizationPercent": {"value": 30, "age": "45s"}, "expect": {"score": 63.25}},
-        {"uuid": "GPU-c2-2", "temperatureCelsius": {"value": 41, "age": "45s"}, "utilizationPercent": {"value": 25, "age": "45s"}, "expect": {"score": 67.125}},
-        {"uuid": "GPU-c2-3", "temperatureCelsius": {"value": 43, "age": "45s"}, "utilizationPercent": {"value": 35, "age": "45s"}, "expect": {"score": 59.375}}
+        {"uuid": "GPU-c2-0", "temperatureCelsius": {"value": 40, "age": "45s"}, "utilizationPercent": {"value": 20, "age": "45s"}, "expect": {"score": 86.0}},
+        {"uuid": "GPU-c2-1", "temperatureCelsius": {"value": 42, "age": "45s"}, "utilizationPercent": {"value": 30, "age": "45s"}, "expect": {"score": 79.0}},
+        {"uuid": "GPU-c2-2", "temperatureCelsius": {"value": 41, "age": "45s"}, "utilizationPercent": {"value": 25, "age": "45s"}, "expect": {"score": 82.5}},
+        {"uuid": "GPU-c2-3", "temperatureCelsius": {"value": 43, "age": "45s"}, "utilizationPercent": {"value": 35, "age": "45s"}, "expect": {"score": 75.5}}
       ]
     }
   ],
-  "expect": {"found": true, "selectedNode": "rack-c-node-2", "selectedGPU": "GPU-c2-0", "score": 71.0}
+  "expect": {"found": true, "selectedNode": "rack-c-node-2", "selectedGPU": "GPU-c2-0", "score": 86.0}
 }

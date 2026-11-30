@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,10 +14,12 @@ import (
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
 )
 
-// Week 7 Day 5 bias and stability analysis. These tests measure the
-// Phase 1 heuristic and pin the numbers quoted in the design doc in
-// testdata/reports/bias-stability.txt. They describe current behavior;
-// they are not a statement that the behavior is desirable.
+// Bias and stability analysis. Week 7 Day 5 measured the v0.1
+// heuristic; since Week 8 Day 1 the same clusters measure v0.2 (comfort
+// band, keyed tie-break, score tolerance). The numbers quoted in the
+// design docs are pinned in testdata/reports/bias-stability.txt. They
+// describe behavior; the targets they are checked against come from
+// the v0.2 validation plan.
 
 const (
 	analysisSeed     = 20261127
@@ -82,19 +85,42 @@ func jitter(rng *rand.Rand, cs []scheduling.Candidate) []scheduling.Candidate {
 	return out
 }
 
+// v0.1 flip rates after one scrape (GPU level), measured in Week 7
+// Day 5 on the same clusters. The v0.2 validation plan recommends the
+// smallest tolerance that at least halves both.
+const (
+	v01BusyFlipPercent = 8.4
+	v01IdleFlipPercent = 65.5
+)
+
+// analysisConfig selects the v0.2 options under test.
+type analysisConfig struct {
+	keyed     bool    // a distinct TieBreakKey per workload
+	tolerance float64 // ScoreTolerance, requires keyed when > 0
+}
+
 type analysisResult struct {
 	decisions, found, topTies, flips, nodeFlips int
 	wins, tieWins                               map[string]int
+	scoreLoss                                   float64 // sum of best − selected score
 }
 
-func runAnalysis(t *testing.T, draw readingFunc) analysisResult {
+// runAnalysis replays the same clusters for every configuration: the
+// random stream does not depend on the decisions. Each workload keeps
+// its key across the rescan, as a real retry would.
+func runAnalysis(t *testing.T, draw readingFunc, cfg analysisConfig) analysisResult {
 	t.Helper()
 	engine := scheduling.NewEngine()
-	req := analysisRequest()
 	rng := rand.New(rand.NewPCG(analysisSeed, 1))
 
 	res := analysisResult{wins: map[string]int{}, tieWins: map[string]int{}}
-	for range analysisClusters {
+	for i := range analysisClusters {
+		req := analysisRequest()
+		if cfg.keyed {
+			req.TieBreakKey = fmt.Sprintf("workload-%d", i)
+			req.ScoreTolerance = cfg.tolerance
+		}
+
 		cs := randomCluster(rng, draw)
 		d, err := engine.Select(cs, req, testNow)
 		if err != nil {
@@ -107,16 +133,14 @@ func runAnalysis(t *testing.T, draw readingFunc) analysisResult {
 		res.found++
 		res.wins[d.SelectedNode]++
 
-		tied := 0
-		for _, c := range cs {
-			s := c.Sample
-			if s.TemperatureCelsius.Value <= req.MaxTemperatureCelsius &&
-				s.UtilizationPercent.Value <= req.MaxUtilizationPercent &&
-				scheduling.Score(s.TemperatureCelsius.Value, s.UtilizationPercent.Value, 80) == d.Score {
-				tied++
-			}
+		// Exact ties at the best score, independent of the tolerance.
+		filtered, err := scheduling.Filter(cs, analysisRequest(), testNow)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if tied > 1 {
+		ranked := scheduling.Rank(filtered.Eligible, analysisRequest())
+		res.scoreLoss += ranked[0].Score - d.Score
+		if len(ranked) > 1 && ranked[1].TopGroup {
 			res.topTies++
 			res.tieWins[d.SelectedNode]++
 		}
@@ -135,6 +159,10 @@ func runAnalysis(t *testing.T, draw readingFunc) analysisResult {
 	return res
 }
 
+func (r analysisResult) flipPercent() float64 {
+	return 100 * float64(r.flips) / float64(r.found)
+}
+
 func pct(n, total int) string {
 	if total == 0 {
 		return "n/a"
@@ -142,84 +170,174 @@ func pct(n, total int) string {
 	return fmt.Sprintf("%.1f%%", 100*float64(n)/float64(total))
 }
 
+type analysisScenario struct {
+	name        string
+	draw        readingFunc
+	v01FlipRate float64
+}
+
+var analysisScenarios = []analysisScenario{
+	{"busy: integer 30-80 °C, 0-90 %", busyReadings, v01BusyFlipPercent},
+	{"idle: 0 %, integer 35-40 °C", idleReadings, v01IdleFlipPercent},
+}
+
+var analysisTolerances = []float64{0, 1, 2, 3}
+
+// halvingTolerance returns the smallest analysed tolerance whose keyed
+// GPU flip rate is at most half the v0.1 rate in sc, or -1 if none is.
+func halvingTolerance(t *testing.T, sc analysisScenario) float64 {
+	t.Helper()
+	for _, tol := range analysisTolerances {
+		res := runAnalysis(t, sc.draw, analysisConfig{keyed: true, tolerance: tol})
+		if res.flipPercent() <= sc.v01FlipRate/2 {
+			return tol
+		}
+	}
+	return -1
+}
+
+func formatTolerance(tol float64) string {
+	if tol < 0 {
+		return fmt.Sprintf("none of %v", analysisTolerances)
+	}
+	return fmt.Sprintf("%g", tol)
+}
+
 // TestBiasAndStabilityReport writes the analysis into a golden file so
 // the numbers in the design doc are reproducible and reviewed.
 func TestBiasAndStabilityReport(t *testing.T) {
 	var b bytes.Buffer
 	req := analysisRequest()
-	tempPoints := scheduling.TemperatureHeadroomWeight * 100 / req.MaxTemperatureCelsius
+	bandPoints := scheduling.TemperatureHeadroomWeight * 100 / scheduling.TemperatureComfortBandCelsius
 	utilPoints := scheduling.UtilizationWeight
 
-	fmt.Fprintf(&b, "Bias and stability analysis (seed %d, request 80 °C / 90 %% / 2m)\n\n", analysisSeed)
+	fmt.Fprintf(&b, "Bias and stability analysis, scheduling v0.2 (seed %d, request 80 °C / 90 %% / 2m)\n\n", analysisSeed)
 
-	fmt.Fprintf(&b, "1. Weight trade-off\n")
-	fmt.Fprintf(&b, "  1 %% utilization = %.3f points, 1 °C = %.3f points, so 1 °C = %.3f %% utilization\n",
-		utilPoints, tempPoints, tempPoints/utilPoints)
-	hotIdle := scheduling.Score(79, 0, 80)
-	coolBusy := scheduling.Score(40, 21, 80)
-	fmt.Fprintf(&b, "  79 °C / 0 %% scores %.3f; 40 °C / 21 %% scores %.3f\n", hotIdle, coolBusy)
-	fmt.Fprintf(&b, "  80 °C / 0 %% scores %.3f; 80.1 °C / 0 %% is rejected (cliff at the limit)\n\n",
-		scheduling.Score(80, 0, 80))
+	fmt.Fprintf(&b, "1. Comfort band trade-off (band %d °C)\n", scheduling.TemperatureComfortBandCelsius)
+	fmt.Fprintf(&b, "  1 %% utilization = %.3f points; inside the band 1 °C = %.3f points = %.2f %% utilization;"+
+		" below the band temperature does not change the score\n",
+		utilPoints, bandPoints, bandPoints/utilPoints)
+	fmt.Fprintf(&b, "  79 °C / 0 %% scores %.3f; 40 °C / 21 %% scores %.3f\n",
+		scheduling.Score(79, 0, req.MaxTemperatureCelsius), scheduling.Score(40, 21, req.MaxTemperatureCelsius))
+	fmt.Fprintf(&b, "  80 °C / 0 %% scores %.3f; 80.1 °C / 0 %% is rejected\n\n",
+		scheduling.Score(80, 0, req.MaxTemperatureCelsius))
 
-	for i, sc := range []struct {
-		name string
-		draw readingFunc
-	}{
-		{"busy: integer 30-80 °C, 0-90 %", busyReadings},
-		{"idle: 0 %, integer 35-40 °C", idleReadings},
-	} {
-		res := runAnalysis(t, sc.draw)
+	for i, sc := range analysisScenarios {
 		fmt.Fprintf(&b, "%d. Random clusters, %s\n", i+2, sc.name)
+		plain := runAnalysis(t, sc.draw, analysisConfig{})
+		keyed := runAnalysis(t, sc.draw, analysisConfig{keyed: true})
 		fmt.Fprintf(&b, "  %d clusters, 4 identical Nodes, 2-8 GPUs each; %d with a winner\n",
-			res.decisions, res.found)
-		fmt.Fprintf(&b, "  exact tie for the top score: %d (%s)\n", res.topTies, pct(res.topTies, res.found))
+			plain.decisions, plain.found)
+		fmt.Fprintf(&b, "  exact tie for the top score: %d (%s)\n", plain.topTies, pct(plain.topTies, plain.found))
 		fmt.Fprintf(&b, "  win share by Node (expected about 25%% each):\n")
+		fmt.Fprintf(&b, "    %-8s %-22s %s\n", "", "no key", "key per workload")
 		for _, n := range analysisNodes {
-			fmt.Fprintf(&b, "    %s  all wins %-6s  tie wins %s\n",
-				n, pct(res.wins[n], res.found), pct(res.tieWins[n], res.topTies))
+			fmt.Fprintf(&b, "    %-8s all %-6s ties %-6s  all %-6s ties %s\n", n,
+				pct(plain.wins[n], plain.found), pct(plain.tieWins[n], plain.topTies),
+				pct(keyed.wins[n], keyed.found), pct(keyed.tieWins[n], keyed.topTies))
 		}
-		fmt.Fprintf(&b, "  winner changes after one scrape of noise (util ±2, temp ±1): GPU %s, Node %s\n\n",
-			pct(res.flips, res.found), pct(res.nodeFlips, res.found))
+		fmt.Fprintf(&b, "  winner changes after one scrape of noise (util ±2, temp ±1), v0.1 GPU %.1f%%:\n",
+			sc.v01FlipRate)
+		fmt.Fprintf(&b, "    %-24s GPU %-6s Node %-6s mean score below best\n", "no key", pct(plain.flips, plain.found),
+			pct(plain.nodeFlips, plain.found))
+		for _, tol := range analysisTolerances {
+			res := runAnalysis(t, sc.draw, analysisConfig{keyed: true, tolerance: tol})
+			fmt.Fprintf(&b, "    %-24s GPU %-6s Node %-6s %.3f\n", fmt.Sprintf("key, tolerance %g", tol),
+				pct(res.flips, res.found), pct(res.nodeFlips, res.found), res.scoreLoss/float64(res.found))
+		}
+		b.WriteString("\n")
 	}
 
-	fmt.Fprintf(&b, "4. Bundled fixtures: how far the winner can drift before it loses\n")
-	fmt.Fprintf(&b, "  %-22s %-8s %-14s %-14s\n", "fixture", "margin", "util points", "temperature")
+	fmt.Fprintf(&b, "4. Smallest tolerance that halves the v0.1 GPU flip rate\n")
+	for _, sc := range analysisScenarios {
+		fmt.Fprintf(&b, "  %-32s %s\n", strings.SplitN(sc.name, ":", 2)[0]+fmt.Sprintf(" (target %.2f%%)", sc.v01FlipRate/2),
+			formatTolerance(halvingTolerance(t, sc)))
+	}
+	b.WriteString("\n")
+
+	fmt.Fprintf(&b, "5. Bundled fixtures: how far the winner can drift before it loses\n")
+	fmt.Fprintf(&b, "  %-22s %-8s %-14s %-14s\n", "fixture", "margin", "util points", "°C in band")
 	for _, f := range loadBundledFixtures(t) {
 		r := runFixture(t, f)
 		if !r.Found || len(r.Ranking) < 2 {
 			continue
 		}
 		margin := r.Ranking[0].Score - r.Ranking[1].Score
-		tp := scheduling.TemperatureHeadroomWeight * 100 / f.Request.MaxTemperatureCelsius
 		fmt.Fprintf(&b, "  %-22s %-8.3f %-14s %-14s\n", f.Name, margin,
-			fmt.Sprintf("%.2f", margin/utilPoints), fmt.Sprintf("%.2f °C", margin/tp))
+			fmt.Sprintf("%.2f", margin/utilPoints), fmt.Sprintf("%.2f °C", margin/bandPoints))
 	}
 
 	checkGolden(t, filepath.Join("testdata", "reports", "bias-stability.txt"), trimTrailingSpace(b.Bytes()))
 }
 
-// TestBiasNearLimitIdleBeatsCoolBusy pins the main finding: a GPU 1 °C
-// under the limit and idle outranks a GPU 39 °C cooler at 21 %.
-func TestBiasNearLimitIdleBeatsCoolBusy(t *testing.T) {
-	if hot, cool := scheduling.Score(79, 0, 80), scheduling.Score(40, 21, 80); hot <= cool {
-		t.Fatalf("Score(79, 0) = %v, Score(40, 21) = %v: finding no longer holds, update the review", hot, cool)
+// TestBiasCoolBusyBeatsNearLimitIdle pins the comfort band fix: a GPU
+// 39 °C cooler at 21 % outranks an idle GPU 1 °C under the limit.
+// Under v0.1 the order was reversed (70.375 vs 70.300).
+func TestBiasCoolBusyBeatsNearLimitIdle(t *testing.T) {
+	if hot, cool := scheduling.Score(79, 0, 80), scheduling.Score(40, 21, 80); hot >= cool {
+		t.Fatalf("Score(79, 0) = %v, Score(40, 21) = %v, want the cool GPU ahead", hot, cool)
 	}
 }
 
-// TestBiasTieBreakFavorsFirstNode pins the tie-break finding: on an
-// idle cluster of statistically identical Nodes, ties are common and
-// the lexically first Node wins far more than its 25 % share.
+// TestBiasTieBreakFavorsFirstNode pins the remaining bias without a
+// key: on an idle cluster of statistically identical Nodes, ties are
+// common and the lexically first Node wins far more than its share.
 func TestBiasTieBreakFavorsFirstNode(t *testing.T) {
 	if !slices.IsSorted(analysisNodes) {
 		t.Fatal("analysis Nodes must be listed in lexical order")
 	}
 
-	res := runAnalysis(t, idleReadings)
+	res := runAnalysis(t, idleReadings, analysisConfig{})
 	if res.topTies*2 < res.found {
 		t.Fatalf("idle clusters tied in %d of %d decisions, want most of them", res.topTies, res.found)
 	}
 	first, last := res.wins[analysisNodes[0]], res.wins[analysisNodes[len(analysisNodes)-1]]
 	if first*2 < res.found/2 || first <= 2*last {
 		t.Fatalf("idle win share = %v: finding no longer holds, update the review", res.wins)
+	}
+}
+
+// TestBiasKeySpreadsIdleWins checks the validation-plan target: with a
+// distinct key per workload each of the 4 Nodes wins 25 % ± 5 %.
+func TestBiasKeySpreadsIdleWins(t *testing.T) {
+	res := runAnalysis(t, idleReadings, analysisConfig{keyed: true})
+	for _, n := range analysisNodes {
+		share := 100 * float64(res.wins[n]) / float64(res.found)
+		if share < 20 || share > 30 {
+			t.Fatalf("keyed idle win share = %v, want each Node within 25 %% ± 5 %%", res.wins)
+		}
+	}
+}
+
+// TestBiasToleranceStabilizesIdle checks the validation-plan target on
+// idle clusters: some analysed tolerance at least halves the v0.1 flip
+// rate. In both scenarios a larger tolerance never flips more often.
+func TestBiasToleranceStabilizesIdle(t *testing.T) {
+	if tol := halvingTolerance(t, analysisScenarios[1]); tol < 0 {
+		t.Fatalf("no tolerance in %v halves the v0.1 idle flip rate", analysisTolerances)
+	}
+	for _, sc := range analysisScenarios {
+		prev := 101.0
+		for _, tol := range analysisTolerances {
+			res := runAnalysis(t, sc.draw, analysisConfig{keyed: true, tolerance: tol})
+			if res.flipPercent() > prev {
+				t.Fatalf("%s: tolerance %g flips %.1f%%, more than the smaller tolerance (%.1f%%)",
+					sc.name, tol, res.flipPercent(), prev)
+			}
+			prev = res.flipPercent()
+		}
+	}
+}
+
+// TestBiasBandRaisesBusyFlips pins the open v0.2 finding: on busy
+// clusters the comfort band makes 1 °C worth 1.5 points instead of
+// 0.375, so one scrape of noise changes the winner more often than in
+// v0.1, and no analysed tolerance halves the v0.1 rate.
+func TestBiasBandRaisesBusyFlips(t *testing.T) {
+	busy := analysisScenarios[0]
+	res := runAnalysis(t, busy.draw, analysisConfig{keyed: true})
+	if res.flipPercent() <= busy.v01FlipRate || halvingTolerance(t, busy) >= 0 {
+		t.Fatalf("busy flip rate %.1f%% (v0.1 %.1f%%): finding no longer holds, update the review",
+			res.flipPercent(), busy.v01FlipRate)
 	}
 }

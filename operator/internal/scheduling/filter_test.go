@@ -16,6 +16,8 @@ const (
 	nodeA = "node-a"
 	nodeB = "node-b"
 	gpu1  = "GPU-1"
+
+	testKey = "pod-1"
 )
 
 func validRequest() Request {
@@ -76,6 +78,14 @@ func TestRequestValidate(t *testing.T) {
 		{name: "max age zero", mutate: func(r *Request) { r.MaxTelemetryAge = 0 }, wantErr: true},
 		{name: "max age negative", mutate: func(r *Request) { r.MaxTelemetryAge = -time.Second }, wantErr: true},
 		{name: "zero request", mutate: func(r *Request) { *r = Request{} }, wantErr: true},
+		{name: "tie-break key without tolerance", mutate: func(r *Request) { r.TieBreakKey = testKey }},
+		{name: "tolerance with key", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, 2.5 }},
+		{name: "tolerance at upper bound", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, 10 }},
+		{name: "tolerance above range", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, 10.001 }, wantErr: true},
+		{name: "tolerance negative", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, -0.1 }, wantErr: true},
+		{name: "tolerance NaN", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, math.NaN() }, wantErr: true},
+		{name: "tolerance +Inf", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, math.Inf(1) }, wantErr: true},
+		{name: "tolerance without key", mutate: func(r *Request) { r.ScoreTolerance = 1 }, wantErr: true},
 	}
 
 	for _, tt := range tests {

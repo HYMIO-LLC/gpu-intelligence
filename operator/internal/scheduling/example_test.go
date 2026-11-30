@@ -8,7 +8,7 @@ import (
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
 )
 
-// Reproducible demo scenarios for the Phase 1 engine.
+// Reproducible demo scenarios for the decision engine.
 // Run: go test ./internal/scheduling -run Example -v
 func ExampleDefaultEngine_Select() {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -73,13 +73,13 @@ func ExampleDefaultEngine_Select() {
 
 	// Output:
 	// hot spot and cold spot:
-	//   selected gpu-node-2/GPU-B score=62.12
+	//   selected gpu-node-2/GPU-B score=79.00
 	//   rejected gpu-node-3/GPU-C: TemperatureExceeded
 	// stale idle GPU is not trusted:
-	//   selected gpu-node-2/GPU-B score=33.62
+	//   selected gpu-node-2/GPU-B score=50.50
 	//   rejected gpu-node-1/GPU-A: StaleTelemetry
 	// tie broken by node name:
-	//   selected gpu-node-1/GPU-A score=42.50
+	//   selected gpu-node-1/GPU-A score=65.00
 	// nothing eligible:
 	//   no eligible GPU
 	//   rejected gpu-node-1/GPU-A: TemperatureExceeded

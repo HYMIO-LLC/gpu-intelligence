@@ -48,10 +48,13 @@ type Fixture struct {
 }
 
 // Request mirrors scheduling.Request with a JSON duration string.
+// TieBreakKey and ScoreTolerance are optional.
 type Request struct {
 	MaxTemperatureCelsius float64  `json:"maxTemperatureCelsius"`
 	MaxUtilizationPercent float64  `json:"maxUtilizationPercent"`
 	MaxTelemetryAge       Duration `json:"maxTelemetryAge"`
+	TieBreakKey           string   `json:"tieBreakKey,omitempty"`
+	ScoreTolerance        float64  `json:"scoreTolerance,omitempty"`
 }
 
 // Node groups the GPUs reported for one Kubernetes Node name.
@@ -230,7 +233,8 @@ func (f Fixture) Validate() error {
 		}
 	}
 
-	return f.Expect.validate(eligible, bestScore, func(node, gpu string) (float64, bool) {
+	minScore := math.Round((bestScore-f.Request.ScoreTolerance)*1e6) / 1e6
+	return f.Expect.validate(eligible, minScore, func(node, gpu string) (float64, bool) {
 		s, ok := scores[gpuKey{node, gpu}]
 		return s, ok
 	})
@@ -272,9 +276,13 @@ func (g GPU) validate(path string) error {
 	return nil
 }
 
+// validate checks the expected decision. minScore is the lowest score
+// the selected GPU may have: the best expected score minus the request
+// tolerance. Which GPU of the top group wins depends on the tie-break
+// hash, so it is checked against the engine by tests, not here.
 func (o Outcome) validate(
 	eligible bool,
-	bestScore float64,
+	minScore float64,
 	lookup func(node, gpu string) (float64, bool),
 ) error {
 	if !o.Found {
@@ -302,11 +310,11 @@ func (o Outcome) validate(
 			score,
 		)
 	}
-	if score != bestScore {
+	if score < minScore {
 		return fmt.Errorf(
-			"expect: selected score %v is below the best expected score %v",
+			"expect: selected score %v is below the lowest top-group score %v",
 			score,
-			bestScore,
+			minScore,
 		)
 	}
 	return nil
@@ -318,6 +326,8 @@ func (f Fixture) SchedulingRequest() scheduling.Request {
 		MaxTemperatureCelsius: f.Request.MaxTemperatureCelsius,
 		MaxUtilizationPercent: f.Request.MaxUtilizationPercent,
 		MaxTelemetryAge:       time.Duration(f.Request.MaxTelemetryAge),
+		TieBreakKey:           f.Request.TieBreakKey,
+		ScoreTolerance:        f.Request.ScoreTolerance,
 	}
 }
 

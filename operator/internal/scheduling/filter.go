@@ -18,6 +18,10 @@ const (
 	MaxTemperatureLimitCelsius = 120
 )
 
+// MaxScoreTolerance is the largest accepted Request.ScoreTolerance,
+// in score points. 10 points equal about 14 % utilization.
+const MaxScoreTolerance = 10
+
 // Rejection reasons. Each rejected candidate receives exactly one
 // reason: the first failed check in the order documented on Filter.
 const (
@@ -39,6 +43,9 @@ var ErrInvalidRequest = errors.New("invalid scheduling request")
 // MaxTemperatureCelsius must be finite and within [1, 120].
 // MaxUtilizationPercent must be finite and within (0, 100].
 // MaxTelemetryAge must be positive.
+// ScoreTolerance must be finite and within [0, 10], and a non-zero
+// tolerance requires a non-empty TieBreakKey: without a key every
+// tolerance tie would go to the lexically first GPU.
 func (r Request) Validate() error {
 	if math.IsNaN(r.MaxTemperatureCelsius) ||
 		math.IsInf(r.MaxTemperatureCelsius, 0) ||
@@ -69,6 +76,26 @@ func (r Request) Validate() error {
 			"%w: MaxTelemetryAge must be positive, got %v",
 			ErrInvalidRequest,
 			r.MaxTelemetryAge,
+		)
+	}
+
+	if math.IsNaN(r.ScoreTolerance) ||
+		math.IsInf(r.ScoreTolerance, 0) ||
+		r.ScoreTolerance < 0 ||
+		r.ScoreTolerance > MaxScoreTolerance {
+		return fmt.Errorf(
+			"%w: ScoreTolerance must be within [0, %d], got %v",
+			ErrInvalidRequest,
+			MaxScoreTolerance,
+			r.ScoreTolerance,
+		)
+	}
+
+	if r.ScoreTolerance > 0 && r.TieBreakKey == "" {
+		return fmt.Errorf(
+			"%w: ScoreTolerance %v requires a TieBreakKey",
+			ErrInvalidRequest,
+			r.ScoreTolerance,
 		)
 	}
 

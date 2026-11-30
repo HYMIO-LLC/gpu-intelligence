@@ -157,11 +157,11 @@ func TestBundledFixturesInputOrderIndependent(t *testing.T) {
 func TestBundledFixturesCoverage(t *testing.T) {
 	reasons := map[string]bool{}
 	var (
-		notFound, emptyCluster, singleNode, manyNodes bool
-		exactTie, absoluteTime, futureAge, nonFinite  bool
-		missingMemory, ageAtLimit                     bool
+		absoluteTime, futureAge, nonFinite bool
+		missingMemory, ageAtLimit          bool
 	)
 	conflicts := map[string]bool{}
+	decisions := map[string]bool{}
 
 	for _, f := range loadBundledFixtures(t) {
 		maxAge := f.Request.MaxTelemetryAge
@@ -196,14 +196,9 @@ func TestBundledFixturesCoverage(t *testing.T) {
 		for name, ok := range conflictClasses(f) {
 			conflicts[name] = conflicts[name] || ok
 		}
-
-		notFound = notFound || !f.Expect.Found
-		emptyCluster = emptyCluster || gpus == 0
-		singleNode = singleNode || len(f.Nodes) == 1
-		manyNodes = manyNodes || len(f.Nodes) >= 6
-
-		slices.SortFunc(top, func(a, b float64) int { return cmp.Compare(b, a) })
-		exactTie = exactTie || (len(top) >= 2 && top[0] == top[1])
+		for name, ok := range decisionClasses(f, gpus, top) {
+			decisions[name] = decisions[name] || ok
+		}
 	}
 
 	for _, r := range knownReasons {
@@ -213,18 +208,26 @@ func TestBundledFixturesCoverage(t *testing.T) {
 	}
 
 	for name, covered := range map[string]bool{
-		"Found=false":                 notFound,
-		"empty cluster":               emptyCluster,
-		"single Node":                 singleNode,
-		"six or more Nodes":           manyNodes,
-		"exact tie for the top score": exactTie,
-		"absolute observedAt":         absoluteTime,
-		"negative age":                futureAge,
-		"NaN or Inf value":            nonFinite,
-		"eligible without memory":     missingMemory,
-		"eligible at the age limit":   ageAtLimit,
+		"absolute observedAt":       absoluteTime,
+		"negative age":              futureAge,
+		"NaN or Inf value":          nonFinite,
+		"eligible without memory":   missingMemory,
+		"eligible at the age limit": ageAtLimit,
 	} {
 		if !covered {
+			t.Errorf("no bundled fixture covers: %s", name)
+		}
+	}
+	for _, name := range []string{
+		"Found=false",
+		"empty cluster",
+		"single Node",
+		"six or more Nodes",
+		"exact tie for the top score",
+		"keyed tie-break",
+		"tolerance selects below best",
+	} {
+		if !decisions[name] {
 			t.Errorf("no bundled fixture covers: %s", name)
 		}
 	}
@@ -239,6 +242,23 @@ func TestBundledFixturesCoverage(t *testing.T) {
 		if !conflicts[name] {
 			t.Errorf("no bundled fixture covers conflict: %s", name)
 		}
+	}
+}
+
+// decisionClasses reports which cluster-shape and decision cases f
+// contains. gpus is the number of GPU entries and top the expected
+// eligible scores.
+func decisionClasses(f Fixture, gpus int, top []float64) map[string]bool {
+	slices.SortFunc(top, func(a, b float64) int { return cmp.Compare(b, a) })
+	tie := len(top) >= 2 && top[0] == top[1]
+	return map[string]bool{
+		"Found=false":                  !f.Expect.Found,
+		"empty cluster":                gpus == 0,
+		"single Node":                  len(f.Nodes) == 1,
+		"six or more Nodes":            len(f.Nodes) >= 6,
+		"exact tie for the top score":  tie,
+		"keyed tie-break":              tie && f.Request.TieBreakKey != "",
+		"tolerance selects below best": f.Expect.Found && f.Expect.Score < top[0],
 	}
 }
 

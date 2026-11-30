@@ -25,7 +25,7 @@ const (
 	keySelectedNode     = "selectedNode"
 	keyMargin           = "margin"
 	keyNoSelectionCause = "noSelectionCause"
-	keyTied             = "tied"
+	keyTopGroup         = "topGroup"
 )
 
 func loadReport(t *testing.T, name string) Report {
@@ -67,21 +67,22 @@ func TestLogValues(t *testing.T) {
 			fixture: "hotspot-rack",
 			want: map[string]any{
 				"found": true, "candidates": 24, "eligible": 16, "rejected": 8,
-				keySelectedNode: "rack-c-node-2", "selectedGPU": "GPU-c2-0", "score": 71.0,
+				keySelectedNode: "rack-c-node-2", "selectedGPU": "GPU-c2-0", "score": 86.0,
 				"runnerUpNode": "rack-c-node-2", "runnerUpGPU": "GPU-c2-2",
-				keyMargin: 3.875, keyTied: false,
+				keyMargin: 3.5, keyTopGroup: 1,
+				"scoreTolerance": 0.0, "tieBreakKeySet": false,
 			},
 			absent: []string{keyNoSelectionCause},
 		},
 		{
 			fixture: "lexical-tie",
 			want: map[string]any{
-				keySelectedNode: "gpu-node-10", "runnerUpGPU": "GPU-9", keyMargin: 0.0, keyTied: true,
+				keySelectedNode: "gpu-node-10", "runnerUpGPU": "GPU-9", keyMargin: 0.0, keyTopGroup: 3,
 			},
 		},
 		{
 			fixture: "single-node",
-			want:    map[string]any{keyMargin: 1.025}, // 50.5 − 49.475, rounded to 1e-6
+			want:    map[string]any{keyMargin: 1.4}, // 68.5 − 67.1, rounded to 1e-6
 		},
 		{
 			fixture: "telemetry-outage",
@@ -89,7 +90,7 @@ func TestLogValues(t *testing.T) {
 				"found": false, "eligible": 0, "rejected": 10,
 				keyNoSelectionCause: CauseTelemetryUnavailable,
 			},
-			absent: []string{keySelectedNode, "selectedGPU", "score", "runnerUpNode", keyMargin, keyTied},
+			absent: []string{keySelectedNode, "selectedGPU", "score", "runnerUpNode", keyMargin, keyTopGroup},
 		},
 		{
 			fixture: "empty-cluster",
@@ -127,8 +128,8 @@ func TestLogValues(t *testing.T) {
 func TestLogValuesBounded(t *testing.T) {
 	for _, f := range loadBundledFixtures(t) {
 		r := runFixture(t, f)
-		if n := len(r.LogValues()) / 2; n > 15 {
-			t.Errorf("%s: %d log keys, want at most 15", f.Name, n)
+		if n := len(r.LogValues()) / 2; n > 16 {
+			t.Errorf("%s: %d log keys, want at most 16", f.Name, n)
 		}
 		for k, v := range logMap(t, r) {
 			switch v.(type) {

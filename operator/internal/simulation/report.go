@@ -31,10 +31,17 @@ func WriteText(w io.Writer, r Report) error {
 
 	fmt.Fprintf(&b, "Fixture:   %s\n", r.Fixture)
 	fmt.Fprintf(&b, "Evaluated: %s\n", r.EvaluatedAt.UTC().Format(time.RFC3339))
-	fmt.Fprintf(&b, "Request:   max %g °C, max %g %%, max age %v\n",
+	fmt.Fprintf(&b, "Request:   max %g °C, max %g %%, max age %v",
 		r.Request.MaxTemperatureCelsius,
 		r.Request.MaxUtilizationPercent,
 		time.Duration(r.Request.MaxTelemetryAge))
+	if r.Request.TieBreakKey != "" {
+		fmt.Fprintf(&b, ", tie-break key %q", r.Request.TieBreakKey)
+	}
+	if r.Request.ScoreTolerance > 0 {
+		fmt.Fprintf(&b, ", score tolerance %g", r.Request.ScoreTolerance)
+	}
+	b.WriteString("\n")
 	fmt.Fprintf(&b, "\n%s\n", r.Summary)
 	if r.NoSelectionCause != "" {
 		fmt.Fprintf(&b, "No-selection cause: %s\n", r.NoSelectionCause)
@@ -50,8 +57,8 @@ func WriteText(w io.Writer, r Report) error {
 			switch {
 			case g.Rank == 1:
 				note = "selected"
-			case g.TiedWithPrevious:
-				note = "tied, lost tie-break"
+			case g.TopGroup:
+				note = "top group, not chosen"
 			}
 			_, _ = fmt.Fprintf(tw, "  %d\t%s\t%s\t%.3f\t%g\t%g\t%s\n",
 				g.Rank, display(g.NodeName), display(g.GPUUUID),

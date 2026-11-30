@@ -2,26 +2,26 @@ Fixture:   hotspot-rack
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s
 
-Selected rack-c-node-2/GPU-c2-0 with score 71.000; 16 of 24 candidates eligible, 8 rejected. It leads rack-c-node-2/GPU-c2-2 (67.125) by 3.875.
+Selected rack-c-node-2/GPU-c2-0 with score 86.000; 16 of 24 candidates eligible, 8 rejected. It leads rack-c-node-2/GPU-c2-2 (82.500) by 3.500.
 
 Eligible (16):
   RANK  NODE           GPU       SCORE   TEMP °C  UTIL %  NOTE
-  1     rack-c-node-2  GPU-c2-0  71.000  40       20      selected
-  2     rack-c-node-2  GPU-c2-2  67.125  41       25
-  3     rack-c-node-2  GPU-c2-1  63.250  42       30
-  4     rack-c-node-2  GPU-c2-3  59.375  43       35
-  5     rack-b-node-2  GPU-b2-0  58.375  55       30
-  6     rack-b-node-1  GPU-b1-1  53.750  58       35
-  7     rack-a-node-2  GPU-a2-2  52.875  79       25
-  8     rack-b-node-2  GPU-b2-1  50.625  57       40
-  9     rack-a-node-1  GPU-a1-3  49.000  80       30
-  10    rack-b-node-1  GPU-b1-0  45.250  62       45
-  11    rack-b-node-2  GPU-b2-2  42.125  61       50
-  12    rack-b-node-2  GPU-b2-3  34.000  64       60
-  13    rack-b-node-1  GPU-b1-2  26.250  66       70
-  14    rack-c-node-1  GPU-c1-0  23.625  45       85
-  15    rack-c-node-1  GPU-c1-3  21.150  46       88
-  16    rack-c-node-1  GPU-c1-1  19.375  47       90
+  1     rack-c-node-2  GPU-c2-0  86.000  40       20      selected
+  2     rack-c-node-2  GPU-c2-2  82.500  41       25
+  3     rack-b-node-2  GPU-b2-0  79.000  55       30
+  4     rack-c-node-2  GPU-c2-1  79.000  42       30
+  5     rack-b-node-1  GPU-b1-1  75.500  58       35
+  6     rack-c-node-2  GPU-c2-3  75.500  43       35
+  7     rack-b-node-2  GPU-b2-1  72.000  57       40
+  8     rack-b-node-1  GPU-b1-0  65.500  62       45
+  9     rack-b-node-2  GPU-b2-2  63.500  61       50
+  10    rack-a-node-2  GPU-a2-2  54.000  79       25
+  11    rack-b-node-2  GPU-b2-3  52.000  64       60
+  12    rack-a-node-1  GPU-a1-3  49.000  80       30
+  13    rack-b-node-1  GPU-b1-2  42.000  66       70
+  14    rack-c-node-1  GPU-c1-0  40.500  45       85
+  15    rack-c-node-1  GPU-c1-3  38.400  46       88
+  16    rack-c-node-1  GPU-c1-1  37.000  47       90
 
 Rejected (8):
   NODE           GPU       REASON               DETAIL

@@ -830,3 +830,20 @@ Week 8 (no code changed this week):
 1. Finding 1 → temperature comfort band (20 °C).
 2. Finding 2 → tie-break by hash of an optional request key.
 3. Finding 3 → configurable `ScoreTolerance`, default 0.
+
+## Update — 11/30: v0.2 Implemented
+
+- `testdata/reports/bias-stability.txt` now shows v0.2 numbers. The
+  v0.1 numbers quoted in the Day 5 review above were produced by the
+  same test before the change (commit `5dc2a60`).
+- `RankedGPU.TiedWithPrevious` is replaced by `TopGroup`; log key
+  `tied` is replaced by `topGroup` (count), and `scoreTolerance` and
+  `tieBreakKeySet` are added. The log line is bounded at 16 keys.
+- Metrics draft: add `hymio_gpu_scheduling_top_group_size`
+  (histogram, buckets 1, 2, 4, 8, 16, 32). `decision_margin` can be
+  negative when a tolerance is set.
+- Three fixtures added: `comfort-band`, `keyed-tie`,
+  `tolerance-lower-score` (14 in total).
+
+Results against the validation plan are in
+`docs/design/week7/scheduling-v0.2-design.md`.

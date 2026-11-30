@@ -1,0 +1,33 @@
+{
+  "name": "keyed-tie",
+  "description": "Four GPUs tie at 86. With a tie-break key the winner comes from the FNV-1a hash of the key and the GPU identity, not from the lexically first Node.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m", "tieBreakKey": "pod-0000"},
+  "nodes": [
+    {
+      "name": "tie-node-1",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 86.0}}
+      ]
+    },
+    {
+      "name": "tie-node-2",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 86.0}}
+      ]
+    },
+    {
+      "name": "tie-node-3",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 86.0}}
+      ]
+    },
+    {
+      "name": "tie-node-4",
+      "gpus": [
+        {"uuid": "GPU-0", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 86.0}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "tie-node-3", "selectedGPU": "GPU-0", "score": 86.0}
+}

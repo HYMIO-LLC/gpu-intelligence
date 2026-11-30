@@ -30,11 +30,11 @@ const validFixtureJSON = `{
       {"uuid": "GPU-0",
        "temperatureCelsius": {"value": 40, "age": "15s"},
        "utilizationPercent": {"value": 20, "age": "15s"},
-       "expect": {"score": 71}},
+       "expect": {"score": 86}},
       {"uuid": "GPU-1", "expect": {"reason": "MissingTelemetry"}}
     ]}
   ],
-  "expect": {"found": true, "selectedNode": "node-a", "selectedGPU": "GPU-0", "score": 71}
+  "expect": {"found": true, "selectedNode": "node-a", "selectedGPU": "GPU-0", "score": 86}
 }`
 
 func TestParseValid(t *testing.T) {
@@ -176,7 +176,7 @@ func TestParseInvalid(t *testing.T) {
 		},
 		{
 			name:    "score out of range",
-			old:     `"expect": {"score": 71}`,
+			old:     `"expect": {"score": 86}`,
 			new:     `"expect": {"score": 101}`,
 			wantErr: "score must be within [0, 100]",
 		},
@@ -188,13 +188,13 @@ func TestParseInvalid(t *testing.T) {
 		},
 		{
 			name:    "selected score mismatch",
-			old:     `"selectedGPU": "GPU-0", "score": 71`,
+			old:     `"selectedGPU": "GPU-0", "score": 86`,
 			new:     `"selectedGPU": "GPU-0", "score": 70`,
 			wantErr: "does not match the selected GPU score",
 		},
 		{
 			name:    "found false with an eligible GPU",
-			old:     `{"found": true, "selectedNode": "node-a", "selectedGPU": "GPU-0", "score": 71}`,
+			old:     `{"found": true, "selectedNode": "node-a", "selectedGPU": "GPU-0", "score": 86}`,
 			new:     `{"found": false}`,
 			wantErr: "found is false but a GPU is expected to be eligible",
 		},
@@ -231,12 +231,12 @@ func TestParseSelectionNotBest(t *testing.T) {
 	data := strings.Replace(
 		validFixtureJSON,
 		`{"uuid": "GPU-1", "expect": {"reason": "MissingTelemetry"}}`,
-		`{"uuid": "GPU-1", "expect": {"score": 80}}`,
+		`{"uuid": "GPU-1", "expect": {"score": 90}}`,
 		1,
 	)
 
 	_, err := Parse([]byte(data))
-	if err == nil || !strings.Contains(err.Error(), "below the best expected score 80") {
+	if err == nil || !strings.Contains(err.Error(), "below the lowest top-group score 90") {
 		t.Fatalf("Parse() error = %v, want selection-not-best error", err)
 	}
 }

@@ -1,7 +1,6 @@
 package simulation
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,8 +47,9 @@ const (
 )
 
 // RankedGPU is an eligible GPU. Rank 1 is the engine's selection.
-// TiedWithPrevious means the score equals the previous rank, so the
-// order between them comes from the NodeName/GPUUUID tie-break.
+// TopGroup means the score is within the request's ScoreTolerance of
+// the best score (equal to it when the tolerance is 0), so the order
+// inside the group comes from the tie-break, not from the score.
 type RankedGPU struct {
 	Rank               int     `json:"rank"`
 	NodeName           string  `json:"nodeName"`
@@ -57,7 +57,7 @@ type RankedGPU struct {
 	Score              float64 `json:"score"`
 	TemperatureCelsius float64 `json:"temperatureCelsius"`
 	UtilizationPercent float64 `json:"utilizationPercent"`
-	TiedWithPrevious   bool    `json:"tiedWithPrevious,omitempty"`
+	TopGroup           bool    `json:"topGroup,omitempty"`
 }
 
 // RejectedGPU is a candidate removed by Filter.
@@ -76,9 +76,9 @@ type Expectation struct {
 
 // Run evaluates the fixture with engine and explains the decision.
 //
-// The ranking is rebuilt from scheduling.Filter and scheduling.Score.
-// If it disagrees with the engine's Decision, Run returns an error
-// rather than an explanation that does not match the real result.
+// The ranking comes from scheduling.Filter and scheduling.Rank. If it
+// disagrees with the engine's Decision, Run returns an error rather
+// than an explanation that does not match the real result.
 func Run(f Fixture, engine scheduling.Engine) (Report, error) {
 	candidates := f.Candidates()
 	req := f.SchedulingRequest()
@@ -98,7 +98,7 @@ func Run(f Fixture, engine scheduling.Engine) (Report, error) {
 		Request:     f.Request,
 		Candidates:  len(candidates),
 		Found:       decision.Found,
-		Ranking:     rank(filtered.Eligible, req),
+		Ranking:     rankGPUs(filtered.Eligible, req),
 		Rejected:    explainRejections(decision.Rejections, candidates, req, f.EvaluatedAt),
 		Reasons:     map[string]int{},
 	}
@@ -119,37 +119,35 @@ func Run(f Fixture, engine scheduling.Engine) (Report, error) {
 	return r, nil
 }
 
-// rank orders eligible GPUs the way DefaultEngine does: score
-// descending, then NodeName, then GPUUUID.
-func rank(eligible []scheduling.Candidate, req scheduling.Request) []RankedGPU {
-	ranking := make([]RankedGPU, 0, len(eligible))
-	for _, c := range eligible {
-		s := c.Sample
+// rankGPUs converts scheduling.Rank output into report rows.
+func rankGPUs(eligible []scheduling.Candidate, req scheduling.Request) []RankedGPU {
+	ranked := scheduling.Rank(eligible, req)
+	ranking := make([]RankedGPU, 0, len(ranked))
+	for i, r := range ranked {
+		s := r.Candidate.Sample
 		ranking = append(ranking, RankedGPU{
+			Rank:               i + 1,
 			NodeName:           s.NodeName,
 			GPUUUID:            s.GPUUUID,
+			Score:              r.Score,
 			TemperatureCelsius: s.TemperatureCelsius.Value,
 			UtilizationPercent: s.UtilizationPercent.Value,
-			Score: scheduling.Score(
-				s.TemperatureCelsius.Value,
-				s.UtilizationPercent.Value,
-				req.MaxTemperatureCelsius,
-			),
+			TopGroup:           r.TopGroup,
 		})
 	}
-
-	slices.SortStableFunc(ranking, func(a, b RankedGPU) int {
-		return cmp.Or(
-			cmp.Compare(b.Score, a.Score),
-			cmp.Compare(a.NodeName, b.NodeName),
-			cmp.Compare(a.GPUUUID, b.GPUUUID),
-		)
-	})
-	for i := range ranking {
-		ranking[i].Rank = i + 1
-		ranking[i].TiedWithPrevious = i > 0 && ranking[i].Score == ranking[i-1].Score
-	}
 	return ranking
+}
+
+// topGroupSize counts the leading TopGroup entries.
+func topGroupSize(ranking []RankedGPU) int {
+	n := 0
+	for _, g := range ranking {
+		if !g.TopGroup {
+			break
+		}
+		n++
+	}
+	return n
 }
 
 func checkConsistent(
@@ -197,25 +195,36 @@ func summarize(r Report) string {
 	fmt.Fprintf(&b, "Selected %s/%s with score %.3f; %d of %d candidates eligible, %d rejected.",
 		sel.NodeName, sel.GPUUUID, sel.Score, len(r.Ranking), r.Candidates, len(r.Rejected))
 
+	tieBreak := "NodeName, then GPUUUID"
+	if r.Request.TieBreakKey != "" {
+		tieBreak = "tie-break key hash, then NodeName, GPUUUID"
+	}
+	group := topGroupSize(r.Ranking)
+
 	switch {
 	case len(r.Ranking) == 1:
 		b.WriteString(" It was the only eligible GPU.")
-	case r.Ranking[1].TiedWithPrevious:
-		tied := 1
-		for _, g := range r.Ranking[1:] {
-			if !g.TiedWithPrevious {
-				break
-			}
-			tied++
-		}
-		fmt.Fprintf(&b, " %d GPUs tie at %.3f; the tie-break (NodeName, then GPUUUID) chose it.",
-			tied, sel.Score)
+	case group > 1 && r.Request.ScoreTolerance > 0:
+		fmt.Fprintf(&b, " %d GPUs within tolerance %g of the best score %.3f; the tie-break (%s) chose it.",
+			group, r.Request.ScoreTolerance, bestScore(r.Ranking), tieBreak)
+	case group > 1:
+		fmt.Fprintf(&b, " %d GPUs tie at %.3f; the tie-break (%s) chose it.",
+			group, sel.Score, tieBreak)
 	default:
 		next := r.Ranking[1]
 		fmt.Fprintf(&b, " It leads %s/%s (%.3f) by %.3f.",
 			next.NodeName, next.GPUUUID, next.Score, sel.Score-next.Score)
 	}
 	return b.String()
+}
+
+// bestScore returns the highest score in a non-empty ranking.
+func bestScore(ranking []RankedGPU) float64 {
+	best := ranking[0].Score
+	for _, g := range ranking[1:] {
+		best = max(best, g.Score)
+	}
+	return best
 }
 
 // noSelectionCause classifies why nothing was selected.

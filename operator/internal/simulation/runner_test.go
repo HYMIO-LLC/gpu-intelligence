@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,15 +54,25 @@ func TestRunBundledFixtures(t *testing.T) {
 				t.Fatalf("reason counts sum to %d, want %d", total, len(r.Rejected))
 			}
 
+			// The top group is a non-empty prefix of scores within the
+			// tolerance; the rest follows by score descending.
+			group := topGroupSize(r.Ranking)
+			if r.Found && group == 0 {
+				t.Fatal("ranking has no top group")
+			}
 			for i, g := range r.Ranking {
 				if g.Rank != i+1 {
 					t.Fatalf("Ranking[%d].Rank = %d", i, g.Rank)
 				}
-				if i > 0 && g.Score > r.Ranking[i-1].Score {
-					t.Fatalf("ranking not sorted by score at rank %d", g.Rank)
+				if g.TopGroup != (i < group) {
+					t.Fatalf("Ranking[%d].TopGroup = %v, top group is not a prefix", i, g.TopGroup)
 				}
-				if g.TiedWithPrevious != (i > 0 && g.Score == r.Ranking[i-1].Score) {
-					t.Fatalf("Ranking[%d].TiedWithPrevious = %v", i, g.TiedWithPrevious)
+				minTop := math.Round((bestScore(r.Ranking)-f.Request.ScoreTolerance)*1e6) / 1e6
+				if g.TopGroup != (g.Score >= minTop) {
+					t.Fatalf("Ranking[%d] score %v, TopGroup = %v, threshold %v", i, g.Score, g.TopGroup, minTop)
+				}
+				if i > group && g.Score > r.Ranking[i-1].Score {
+					t.Fatalf("ranking not sorted by score at rank %d", g.Rank)
 				}
 			}
 			for _, g := range r.Rejected {
@@ -155,7 +166,7 @@ func TestRunSummary(t *testing.T) {
 	}
 
 	got := runFixture(t, f).Summary
-	want := "Selected node-a/GPU-0 with score 71.000; 1 of 2 candidates eligible, 1 rejected." +
+	want := "Selected node-a/GPU-0 with score 86.000; 1 of 2 candidates eligible, 1 rejected." +
 		" It was the only eligible GPU."
 	if got != want {
 		t.Fatalf("Summary =\n%q\nwant\n%q", got, want)
@@ -279,7 +290,7 @@ func TestRunExpectationMismatches(t *testing.T) {
 
 	// Edit expectations after Validate so the engine result disagrees.
 	wrongScore := 70.0
-	f.Nodes[5].GPUs[0].Expect.Score = &wrongScore // rack-c-node-2/GPU-c2-0, really 71
+	f.Nodes[5].GPUs[0].Expect.Score = &wrongScore // rack-c-node-2/GPU-c2-0, really 86
 	f.Nodes[0].GPUs[0].Expect.Reason = scheduling.ReasonStaleTelemetry
 	f.Expect.SelectedGPU = "GPU-c2-2"
 
@@ -292,8 +303,8 @@ func TestRunExpectationMismatches(t *testing.T) {
 		"expected but not produced: rack-a-node-1/GPU-a1-0 rejected StaleTelemetry",
 		"expected but not produced: rack-c-node-2/GPU-c2-0 eligible score=70.000000",
 		"produced but not expected: rack-a-node-1/GPU-a1-0 rejected TemperatureExceeded",
-		"produced but not expected: rack-c-node-2/GPU-c2-0 eligible score=71.000000",
-		"decision: got rack-c-node-2/GPU-c2-0 score=71.000000, want rack-c-node-2/GPU-c2-2 score=71.000000",
+		"produced but not expected: rack-c-node-2/GPU-c2-0 eligible score=86.000000",
+		"decision: got rack-c-node-2/GPU-c2-0 score=86.000000, want rack-c-node-2/GPU-c2-2 score=86.000000",
 	}
 	if !slices.Equal(r.Expectation.Mismatches, want) {
 		t.Fatalf("Mismatches =\n%s\nwant\n%s",
