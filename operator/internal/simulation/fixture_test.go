@@ -157,6 +157,18 @@ func TestParseInvalid(t *testing.T) {
 			wantErr: "exactly one of age or observedAt is required",
 		},
 		{
+			name:    "free memory without value",
+			old:     tempReadFragment,
+			new:     `{"value": 40, "age": "15s"}, "memoryFreeMiB": {"age": "15s"}`,
+			wantErr: "nodes[0].gpus[0].memoryFreeMiB: value is required",
+		},
+		{
+			name:    "reserved memory without timestamp",
+			old:     tempReadFragment,
+			new:     `{"value": 40, "age": "15s"}, "memoryReservedMiB": {"value": 512}`,
+			wantErr: "nodes[0].gpus[0].memoryReservedMiB: exactly one of age or observedAt is required",
+		},
+		{
 			name:    "GPU without expectation",
 			old:     `"expect": {"reason": "MissingTelemetry"}`,
 			new:     `"expect": {}`,
@@ -252,6 +264,8 @@ func TestCandidates(t *testing.T) {
        "temperatureCelsius": {"value": "NaN", "age": "-30s"},
        "utilizationPercent": {"value": "+Inf", "observedAt": "2026-10-29T11:00:00Z"},
        "memoryUsedMiB": {"value": "-Inf", "age": "1m30s"},
+       "memoryFreeMiB": {"value": 19968, "age": "20s"},
+       "memoryReservedMiB": {"value": 512, "observedAt": "2026-10-29T11:59:00Z"},
        "expect": {"reason": "InvalidTelemetry"}}
     ]},
     {"name": "node-a", "gpus": [
@@ -297,7 +311,17 @@ func TestCandidates(t *testing.T) {
 		t.Errorf("memory = %+v, want -Inf observed 90s ago", r)
 	}
 
-	if second.TemperatureCelsius != nil || second.MemoryUsedMiB != nil {
+	if r := first.MemoryFreeMiB; r == nil || r.Value != 19968 ||
+		!r.ObservedAt.Equal(testNow.Add(-20*time.Second)) {
+		t.Errorf("free memory = %+v, want 19968 observed 20s ago", r)
+	}
+	if r := first.MemoryReservedMiB; r == nil || r.Value != 512 ||
+		!r.ObservedAt.Equal(testNow.Add(-time.Minute)) {
+		t.Errorf("reserved memory = %+v, want 512 observed at 11:59", r)
+	}
+
+	if second.TemperatureCelsius != nil || second.MemoryUsedMiB != nil ||
+		second.MemoryFreeMiB != nil || second.MemoryReservedMiB != nil {
 		t.Errorf("omitted readings must be nil, got %+v", second)
 	}
 	if r := second.UtilizationPercent; r.Value != 12.5 || !r.ObservedAt.Equal(testNow) {

@@ -13,9 +13,11 @@ func TestPrometheusClientMultipleGPUs(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			values := map[string][]string{
-				"DCGM_FI_DEV_GPU_TEMP": {"68", "75"},
-				"DCGM_FI_DEV_GPU_UTIL": {"72", "90"},
-				"DCGM_FI_DEV_FB_USED":  {"4096", "8192"},
+				MetricTemperature:    {"68", "75"},
+				MetricUtilization:    {"72", "90"},
+				MetricMemoryUsed:     {"4096", "8192"},
+				MetricMemoryFree:     {"19968", "15872"},
+				MetricMemoryReserved: {"512", "512"},
 			}
 
 			metric := r.URL.Query().Get("query")
@@ -73,6 +75,11 @@ func TestPrometheusClientMultipleGPUs(t *testing.T) {
 		samples[1].TemperatureCelsius.Value != 68 {
 		t.Fatal("incorrect GPU metric mapping")
 	}
+
+	if samples[0].MemoryFreeMiB.Value != 15872 ||
+		samples[1].MemoryFreeMiB.Value != 19968 {
+		t.Fatal("incorrect free memory mapping")
+	}
 }
 
 func TestPrometheusClientMissingMetric(t *testing.T) {
@@ -81,7 +88,7 @@ func TestPrometheusClientMissingMetric(t *testing.T) {
 			metric := r.URL.Query().Get("query")
 			result := []any{}
 
-			if metric == "DCGM_FI_DEV_GPU_TEMP" {
+			if metric == MetricTemperature {
 				result = append(result, map[string]any{
 					"metric": map[string]string{
 						"node": "gpu-node-1",
@@ -114,7 +121,9 @@ func TestPrometheusClientMissingMetric(t *testing.T) {
 	}
 
 	if samples[0].UtilizationPercent != nil ||
-		samples[0].MemoryUsedMiB != nil {
+		samples[0].MemoryUsedMiB != nil ||
+		samples[0].MemoryFreeMiB != nil ||
+		samples[0].MemoryReservedMiB != nil {
 		t.Fatal("missing metrics must remain nil")
 	}
 }

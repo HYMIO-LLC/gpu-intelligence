@@ -102,9 +102,9 @@ func TestPrometheusFetchNodeWithinBudget(t *testing.T) {
 		)
 	}
 
-	if requests.Load() != 3 {
+	if requests.Load() != 5 {
 		t.Fatalf(
-			"expected 3 metric queries, got %d",
+			"expected 5 metric queries, got %d",
 			requests.Load(),
 		)
 	}

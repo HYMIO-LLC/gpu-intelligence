@@ -67,6 +67,77 @@ func TestSampleValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "valid free and reserved memory",
+			sample: Sample{
+				NodeName:          "gpu-node-1",
+				GPUUUID:           "GPU-test-001",
+				MemoryFreeMiB:     &Reading{Value: 19968, ObservedAt: now},
+				MemoryReservedMiB: &Reading{Value: 512, ObservedAt: now},
+			},
+		},
+		{
+			name: "zero free memory is valid",
+			sample: Sample{
+				NodeName:      "gpu-node-1",
+				GPUUUID:       "GPU-test-001",
+				MemoryFreeMiB: &Reading{Value: 0, ObservedAt: now},
+			},
+		},
+		{
+			name: "negative free memory is invalid",
+			sample: Sample{
+				NodeName:      "gpu-node-1",
+				GPUUUID:       "GPU-test-001",
+				MemoryFreeMiB: &Reading{Value: -1, ObservedAt: now},
+			},
+			wantErr: true,
+		},
+		{
+			name: "infinite free memory is invalid",
+			sample: Sample{
+				NodeName:      "gpu-node-1",
+				GPUUUID:       "GPU-test-001",
+				MemoryFreeMiB: &Reading{Value: math.Inf(1), ObservedAt: now},
+			},
+			wantErr: true,
+		},
+		{
+			name: "free memory without timestamp is invalid",
+			sample: Sample{
+				NodeName:      "gpu-node-1",
+				GPUUUID:       "GPU-test-001",
+				MemoryFreeMiB: &Reading{Value: 1024},
+			},
+			wantErr: true,
+		},
+		{
+			name: "NaN reserved memory is invalid",
+			sample: Sample{
+				NodeName:          "gpu-node-1",
+				GPUUUID:           "GPU-test-001",
+				MemoryReservedMiB: &Reading{Value: math.NaN(), ObservedAt: now},
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative reserved memory is invalid",
+			sample: Sample{
+				NodeName:          "gpu-node-1",
+				GPUUUID:           "GPU-test-001",
+				MemoryReservedMiB: &Reading{Value: -512, ObservedAt: now},
+			},
+			wantErr: true,
+		},
+		{
+			name: "reserved memory without timestamp is invalid",
+			sample: Sample{
+				NodeName:          "gpu-node-1",
+				GPUUUID:           "GPU-test-001",
+				MemoryReservedMiB: &Reading{Value: 512},
+			},
+			wantErr: true,
+		},
+		{
 			name: "missing GPU UUID",
 			sample: Sample{
 				NodeName: "gpu-node-1",

@@ -1,6 +1,6 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 11/30 (Week 8 Day 1). Describes what is implemented
+Status as of 12/2 (Week 8 Day 3). Describes what is implemented
 (v0.2) and where later weeks plug in.
 
 Related documents:
@@ -96,7 +96,9 @@ These held in v0.1 and hold in v0.2:
    input order.
 4. `Found=false` is not an error. An invalid request is.
 5. Scores are finite and within [0, 100].
-6. Memory telemetry is never treated as free capacity.
+6. Used memory is never treated as free capacity. Free and reserved
+   memory readings are validated (step 4) but do not yet decide
+   eligibility (Week 8 Day 4).
 7. Stateless and safe for concurrent use.
 
 ## Explanation Layer
@@ -133,7 +135,7 @@ implementations are still checked.
 | Week | Change | Touches |
 |---|---|---|
 | 8 | v0.2 scoring, tie-break key, tolerance, `Rank` (done, Day 1) | `scheduling`, `simulation` |
-| 8 | Capacity model: free / used / reserved / requested memory (MiB), unknown capacity fails closed (designed Day 2, see `week8/capacity-model.md`) | `telemetry` model, new Filter check, fixtures |
+| 8 | Capacity model: free / used / reserved / requested memory (MiB), unknown capacity fails closed (designed Day 2, telemetry and mock exporter done Day 3, see `week8/capacity-model.md`) | `telemetry` model, new Filter check, fixtures |
 | 8 | Reservation and double-allocation design (document only) | design |
 | 9 | Node snapshot adapter: Node/GPU identity mapping (decides shared UUID policy), read-only Node list, Candidates at a fixed `now`; consider smoothed readings | new adapter package, RBAC review |
 | 9 | Read-only decision demo in kind, no Pod binding | e2e docs |

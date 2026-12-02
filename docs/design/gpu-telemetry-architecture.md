@@ -44,6 +44,8 @@ Metrics:
 - TemperatureCelsius
 - UtilizationPercent
 - MemoryUsedMiB
+- MemoryFreeMiB (Week 8, `DCGM_FI_DEV_FB_FREE`)
+- MemoryReservedMiB (Week 8, `DCGM_FI_DEV_FB_RESERVED`)
 
 ## 4. Validation Rules
 
@@ -51,7 +53,7 @@ Metrics:
 - Observed metric values must be finite.
 - Observed metrics require nonzero timestamps.
 - Utilization must be within 0 to 100 percent.
-- Memory usage must be nonnegative.
+- Memory used, free and reserved must be nonnegative.
 - Temperature must not be below absolute zero.
 - Missing individual metrics are permitted.
 

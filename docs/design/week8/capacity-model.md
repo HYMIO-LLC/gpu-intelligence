@@ -239,3 +239,76 @@ alert rules.
 | 1 | `MemoryRequestMiB = 0` disables the check | Kept for the internal Go API, consistent with an empty `TieBreakKey` keeping the old order, so existing callers and fixtures are unchanged. The Week 10 external API requires the memory need to be stated: a positive value or an explicit "no memory requirement". Omitting it is an input error |
 | 2 | Fixed headroom subtracted from Free | None in v0.2. A percentage has no measured basis and does not address the cause, two decisions taking the same free memory before the next scrape; that is the Day 5 reservation design. A workload that wants a margin requests more memory. A per-request headroom may be added later instead of a global percentage |
 | 3 | Check Used + Free + Reserved against `DCGM_FI_DEV_FB_TOTAL` | Not in v0.2. `FB_TOTAL` is not a default counter and exact equality is unverified. Revisited in Week 9 with real GPU data; if added, a mismatch is logged or alerted and never rejects a GPU, because admission depends on Free only |
+
+## Day 3 — Telemetry and Mock Exporter
+
+Implements the telemetry side of the Day 2 design. The Filter check
+and `Request.MemoryRequestMiB` follow on Day 4, so scheduling
+decisions do not change on Day 3.
+
+Code:
+
+| Area | Change |
+|---|---|
+| `telemetry.Sample` | `MemoryFreeMiB`, `MemoryReservedMiB` (`*Reading`); `Validate` applies the `MemoryUsedMiB` rules (finite, ≥ 0, non-zero timestamp) |
+| `PrometheusClient.FetchNode` | Queries `DCGM_FI_DEV_FB_FREE` and `DCGM_FI_DEV_FB_RESERVED` after the existing three metrics, five queries under the same `FetchTimeout`. Metric names are exported constants (`MetricMemoryFree`, …) |
+| Mock exporter | Serves free 19968 MiB and reserved 512 MiB by default (4096 used + 19968 free + 512 reserved = 24576 MiB). `MOCK_OMIT_MEMORY_CAPACITY=true` drops both series; a value `strconv.ParseBool` rejects stops the exporter at start. Each gauge is written through one checked write |
+| Fixtures | Optional `memoryFreeMiB`, `memoryReservedMiB` readings with the same age/observedAt rules; passed to candidates unchanged. `memoryRequestMiB` is added on Day 4 |
+| `scheduling.Filter` | Code unchanged. Invalid free or reserved readings are rejected by the existing validity step as `InvalidTelemetry`; doc comment updated |
+
+The three existing series keep their names, labels, values and
+order in the mock exporter output, so the Week 5 alert rules and the
+`GPUHealthPolicy` controller see the same data.
+
+Compatibility tests:
+
+| Case | Test | Result |
+|---|---|---|
+| Prometheus without the new series | `TestPrometheusClientMemoryCapacityAbsent` | Readings nil, existing readings unaffected, no error |
+| Only one of free / reserved present | same | Present one set, other nil |
+| GPU reporting only free memory | `TestPrometheusClientMemoryCapacityOnlyGPU` | Sample with only `MemoryFreeMiB` |
+| Free or reserved negative, NaN, ±Inf | `TestPrometheusClientMemoryCapacityInvalidValue` | Node fetch error, no samples |
+| Query error on either new metric | `TestPrometheusClientMemoryCapacityQueryError` | Node fetch error naming the metric |
+| Zero free / reserved | `TestPrometheusClientMemoryCapacityZero` | Valid readings of 0 |
+| Sample validation of the new fields | `TestSampleValidate` | Negative, NaN, Inf and zero-timestamp rejected; 0 accepted |
+| Mock exporter default and omit switch | `TestMetricsEndpointMemoryCapacity`, `TestParseOmitMemoryCapacity` | Series present / absent; existing series unchanged |
+| Invalid free / reserved in Filter | `TestFilterSingleCandidate` | `InvalidTelemetry` |
+| Stale, future-dated or zero free memory, no memory request | `TestSelectMemoryCapacityReadingsKeepDecision` | Same Decision and `Rank` scores as without the readings |
+| Fixture parsing | `TestParseInvalid`, `TestCandidates` | Missing value / timestamp rejected; readings converted |
+
+Existing tests updated for the two extra queries: the
+`FetchNode` happy-path and multi-GPU servers now answer the new
+metrics, and the query count in `TestPrometheusFetchNodeWithinBudget`
+is 5.
+
+Behaviour change to note: a Node whose exporter reports an invalid
+free or reserved value now fails `FetchNode` as a whole, as already
+happens for the existing metrics. With a real dcgm-exporter this is
+expected to be rare (the counters are whole MiB), and it is the
+fail-closed direction.
+
+Verification (in `operator/`):
+
+```sh
+go test -race ./internal/telemetry/... ./internal/scheduling/... ./internal/simulation/... ./cmd/mock-dcgm-exporter/
+go run ./cmd/scheduling-sim internal/simulation/testdata/fixtures/*.json
+make test
+make lint
+bin/golangci-lint run --new-from-rev=fddff58 ./...
+```
+
+| Check | Result |
+|---|---|
+| `internal/telemetry` | Pass, 91.6 % statements |
+| `internal/scheduling` | Pass, 100 % statements |
+| `internal/simulation` | Pass, 98.6 % statements |
+| `cmd/mock-dcgm-exporter` | Pass |
+| Race detector | Clean |
+| Simulation output on the 14 fixtures | Identical to Day 2 |
+| `make test` | Pass |
+| `make lint` | 68 issues, all pre-existing (72 before; the exporter rewrite removed 4 `errcheck`); 0 new |
+| Mock exporter run locally | Default serves five series; `MOCK_OMIT_MEMORY_CAPACITY=true` serves three; `ture` exits with an error |
+
+Not done on Day 3: a kind run with the new series scraped by
+Prometheus. The Week 9 read-only demo covers it together with the
+Filter check.

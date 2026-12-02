@@ -14,12 +14,20 @@ type Reading struct {
 }
 
 // Sample contains telemetry for one GPU on one Kubernetes Node.
+//
+// All memory readings are in MiB. MemoryFreeMiB is framebuffer memory
+// neither used nor reserved; MemoryReservedMiB is memory held by the
+// driver and firmware, never usable by workloads. Total memory is not
+// reported directly: when all three memory readings are present it is
+// Used + Free + Reserved. Every reading is optional.
 type Sample struct {
 	NodeName           string
 	GPUUUID            string
 	TemperatureCelsius *Reading
 	UtilizationPercent *Reading
 	MemoryUsedMiB      *Reading
+	MemoryFreeMiB      *Reading
+	MemoryReservedMiB  *Reading
 }
 
 func (s Sample) Validate() error {
@@ -39,6 +47,8 @@ func (s Sample) Validate() error {
 		{"temperature", s.TemperatureCelsius, -273.15, math.Inf(1)},
 		{"utilization", s.UtilizationPercent, 0, 100},
 		{"memory used", s.MemoryUsedMiB, 0, math.Inf(1)},
+		{"memory free", s.MemoryFreeMiB, 0, math.Inf(1)},
+		{"memory reserved", s.MemoryReservedMiB, 0, math.Inf(1)},
 	}
 
 	for _, m := range metrics {

@@ -67,12 +67,15 @@ type Node struct {
 
 // GPU is one telemetry snapshot. A nil reading means the metric is
 // unavailable. Repeating a UUID within a Node models duplicate samples.
+// Memory readings are in MiB and optional.
 type GPU struct {
 	UUID               string     `json:"uuid"`
 	Note               string     `json:"note,omitempty"`
 	TemperatureCelsius *Reading   `json:"temperatureCelsius,omitempty"`
 	UtilizationPercent *Reading   `json:"utilizationPercent,omitempty"`
 	MemoryUsedMiB      *Reading   `json:"memoryUsedMiB,omitempty"`
+	MemoryFreeMiB      *Reading   `json:"memoryFreeMiB,omitempty"`
+	MemoryReservedMiB  *Reading   `json:"memoryReservedMiB,omitempty"`
 	Expect             GPUOutcome `json:"expect"`
 }
 
@@ -248,6 +251,8 @@ func (g GPU) validate(path string) error {
 		{"temperatureCelsius", g.TemperatureCelsius},
 		{"utilizationPercent", g.UtilizationPercent},
 		{"memoryUsedMiB", g.MemoryUsedMiB},
+		{"memoryFreeMiB", g.MemoryFreeMiB},
+		{"memoryReservedMiB", g.MemoryReservedMiB},
 	} {
 		if m.reading == nil {
 			continue
@@ -344,6 +349,8 @@ func (f Fixture) Candidates() []scheduling.Candidate {
 				TemperatureCelsius: f.reading(g.TemperatureCelsius),
 				UtilizationPercent: f.reading(g.UtilizationPercent),
 				MemoryUsedMiB:      f.reading(g.MemoryUsedMiB),
+				MemoryFreeMiB:      f.reading(g.MemoryFreeMiB),
+				MemoryReservedMiB:  f.reading(g.MemoryReservedMiB),
 			}})
 		}
 	}

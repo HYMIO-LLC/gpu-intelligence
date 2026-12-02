@@ -128,8 +128,10 @@ type FilterResult struct {
 //  6. Limits: temperature <= MaxTemperatureCelsius and utilization
 //     <= MaxUtilizationPercent. Values equal to a limit pass.
 //
-// MemoryUsedMiB is not required and is never interpreted as free
-// capacity. An invalid request returns an error; an empty candidate
+// Memory readings (MemoryUsedMiB, MemoryFreeMiB, MemoryReservedMiB)
+// are not required; when present they must pass step 4 but do not
+// affect eligibility otherwise. MemoryUsedMiB is never interpreted as
+// free capacity. An invalid request returns an error; an empty candidate
 // list returns an empty result. The input slice is not modified.
 func Filter(
 	candidates []Candidate,

@@ -14,9 +14,11 @@ func TestPrometheusClientFetchNode(t *testing.T) {
 			metric := r.URL.Query().Get("query")
 
 			values := map[string]string{
-				"DCGM_FI_DEV_GPU_TEMP": "68",
-				"DCGM_FI_DEV_GPU_UTIL": "72",
-				"DCGM_FI_DEV_FB_USED":  "4096",
+				MetricTemperature:    "68",
+				MetricUtilization:    "72",
+				MetricMemoryUsed:     "4096",
+				MetricMemoryFree:     "19968",
+				MetricMemoryReserved: "512",
 			}
 
 			value, ok := values[metric]
@@ -60,13 +62,17 @@ func TestPrometheusClientFetchNode(t *testing.T) {
 	if s.GPUUUID != "GPU-test-001" ||
 		s.TemperatureCelsius == nil ||
 		s.UtilizationPercent == nil ||
-		s.MemoryUsedMiB == nil {
+		s.MemoryUsedMiB == nil ||
+		s.MemoryFreeMiB == nil ||
+		s.MemoryReservedMiB == nil {
 		t.Fatalf("unexpected sample: %+v", s)
 	}
 
 	if s.TemperatureCelsius.Value != 68 ||
 		s.UtilizationPercent.Value != 72 ||
-		s.MemoryUsedMiB.Value != 4096 {
+		s.MemoryUsedMiB.Value != 4096 ||
+		s.MemoryFreeMiB.Value != 19968 ||
+		s.MemoryReservedMiB.Value != 512 {
 		t.Fatalf("incorrect metric values: %+v", s)
 	}
 

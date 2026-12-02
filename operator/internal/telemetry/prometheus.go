@@ -13,6 +13,16 @@ import (
 	"time"
 )
 
+// DCGM exporter metric names queried by FetchNode. All memory metrics
+// are in MiB.
+const (
+	MetricTemperature    = "DCGM_FI_DEV_GPU_TEMP"
+	MetricUtilization    = "DCGM_FI_DEV_GPU_UTIL"
+	MetricMemoryUsed     = "DCGM_FI_DEV_FB_USED"
+	MetricMemoryFree     = "DCGM_FI_DEV_FB_FREE"
+	MetricMemoryReserved = "DCGM_FI_DEV_FB_RESERVED"
+)
+
 type PrometheusClient struct {
 	BaseURL      string
 	HTTP         *http.Client
@@ -176,7 +186,7 @@ func (c *PrometheusClient) FetchNode(
 		return nil, fmt.Errorf("node name is required")
 	}
 
-	// All three sequential metric queries share one deadline.
+	// All sequential metric queries share one deadline.
 	// A zero-value client falls back to the default budget.
 	timeout := c.FetchTimeout
 	if timeout <= 0 {
@@ -191,16 +201,24 @@ func (c *PrometheusClient) FetchNode(
 		set  func(*Sample, *Reading)
 	}{
 		{
-			"DCGM_FI_DEV_GPU_TEMP",
+			MetricTemperature,
 			func(s *Sample, r *Reading) { s.TemperatureCelsius = r },
 		},
 		{
-			"DCGM_FI_DEV_GPU_UTIL",
+			MetricUtilization,
 			func(s *Sample, r *Reading) { s.UtilizationPercent = r },
 		},
 		{
-			"DCGM_FI_DEV_FB_USED",
+			MetricMemoryUsed,
 			func(s *Sample, r *Reading) { s.MemoryUsedMiB = r },
+		},
+		{
+			MetricMemoryFree,
+			func(s *Sample, r *Reading) { s.MemoryFreeMiB = r },
+		},
+		{
+			MetricMemoryReserved,
+			func(s *Sample, r *Reading) { s.MemoryReservedMiB = r },
 		},
 	}
 
