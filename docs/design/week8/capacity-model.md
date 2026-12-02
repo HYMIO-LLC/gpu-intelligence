@@ -57,7 +57,7 @@ make lint
 
 ## Day 2 — Capacity Model Design
 
-Status: **design, not implemented.** Day 3 adds the telemetry fields,
+Status: **design approved 12/2, not implemented.** Day 3 adds the telemetry fields,
 Day 4 the Filter check. No code changes on Day 2.
 
 ### Goal and Non-Goals
@@ -232,13 +232,10 @@ alert rules.
 | Mock exporter with free/reserved omitted | Series absent from `/metrics` |
 | Shuffled input with a memory request | Identical Decision |
 
-### Open Questions
+### Decisions (12/2)
 
-1. Is `MemoryRequestMiB = 0` as "check disabled" acceptable, or should
-   the Week 10 API require an explicit memory request?
-2. Should a fixed headroom (for example 5 % of Total) be subtracted
-   from Free to absorb allocation between scrape and start? v0.2
-   proposes none; the Day 5 reservation design revisits it.
-3. Should Used + Free + Reserved be checked against
-   `DCGM_FI_DEV_FB_TOTAL` when that counter is enabled? Deferred until
-   real GPU data is available (Week 9).
+| # | Question | Decision |
+|---|---|---|
+| 1 | `MemoryRequestMiB = 0` disables the check | Kept for the internal Go API, consistent with an empty `TieBreakKey` keeping the old order, so existing callers and fixtures are unchanged. The Week 10 external API requires the memory need to be stated: a positive value or an explicit "no memory requirement". Omitting it is an input error |
+| 2 | Fixed headroom subtracted from Free | None in v0.2. A percentage has no measured basis and does not address the cause, two decisions taking the same free memory before the next scrape; that is the Day 5 reservation design. A workload that wants a margin requests more memory. A per-request headroom may be added later instead of a global percentage |
+| 3 | Check Used + Free + Reserved against `DCGM_FI_DEV_FB_TOTAL` | Not in v0.2. `FB_TOTAL` is not a default counter and exact equality is unverified. Revisited in Week 9 with real GPU data; if added, a mismatch is logged or alerted and never rejects a GPU, because admission depends on Free only |
