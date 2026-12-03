@@ -23,6 +23,13 @@ type Request struct {
 	// GPUs tied at the best score compete. A non-zero value requires
 	// TieBreakKey.
 	ScoreTolerance float64
+
+	// MemoryRequestMiB is the GPU memory the workload needs, in MiB.
+	// A GPU is eligible only when its free memory reading is present,
+	// fresh and at least this large. Zero means the caller did not ask
+	// for the check, not that the workload needs no memory. Memory
+	// does not affect the score.
+	MemoryRequestMiB float64
 }
 
 // Candidate represents one GPU being considered for placement.

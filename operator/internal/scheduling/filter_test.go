@@ -86,6 +86,15 @@ func TestRequestValidate(t *testing.T) {
 		{name: "tolerance NaN", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, math.NaN() }, wantErr: true},
 		{name: "tolerance +Inf", mutate: func(r *Request) { r.TieBreakKey, r.ScoreTolerance = testKey, math.Inf(1) }, wantErr: true},
 		{name: "tolerance without key", mutate: func(r *Request) { r.ScoreTolerance = 1 }, wantErr: true},
+		{name: "memory request zero", mutate: func(r *Request) { r.MemoryRequestMiB = 0 }},
+		{name: "memory request fractional", mutate: func(r *Request) { r.MemoryRequestMiB = 0.5 }},
+		{name: "memory request at upper bound", mutate: func(r *Request) { r.MemoryRequestMiB = MaxMemoryRequestMiB }},
+		{name: "memory request above 1 TiB", mutate: func(r *Request) { r.MemoryRequestMiB = MaxMemoryRequestMiB + 1 }, wantErr: true},
+		{name: "memory request in bytes", mutate: func(r *Request) { r.MemoryRequestMiB = 8 << 30 }, wantErr: true},
+		{name: "memory request negative", mutate: func(r *Request) { r.MemoryRequestMiB = -1 }, wantErr: true},
+		{name: "memory request NaN", mutate: func(r *Request) { r.MemoryRequestMiB = math.NaN() }, wantErr: true},
+		{name: "memory request +Inf", mutate: func(r *Request) { r.MemoryRequestMiB = math.Inf(1) }, wantErr: true},
+		{name: "memory request -Inf", mutate: func(r *Request) { r.MemoryRequestMiB = math.Inf(-1) }, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -481,6 +490,239 @@ func TestSelectMemoryCapacityReadingsKeepDecision(t *testing.T) {
 				gotRanked[i].Candidate.Sample.GPUUUID != wantRanked[i].Candidate.Sample.GPUUUID {
 				t.Fatalf("Rank()[%d] = %+v, want %+v", i, gotRanked[i], wantRanked[i])
 			}
+		}
+	}
+}
+
+func TestFilterMemoryRequest(t *testing.T) {
+	const request = 8192
+
+	// fits has fresh readings and exactly the requested free memory.
+	fits := withMemory(gpu(nodeA, gpu1, 60, 50), request, testNow)
+	withFree := func(r *telemetry.Reading) Candidate {
+		c := fits
+		c.Sample.MemoryFreeMiB = r
+		return c
+	}
+
+	tests := []struct {
+		name       string
+		candidate  Candidate
+		wantReason string // empty means eligible
+	}{
+		{name: "free equal to request", candidate: fits},
+		{name: "free above request", candidate: withFree(&telemetry.Reading{Value: 80000, ObservedAt: testNow})},
+		{
+			name:       "free one MiB below request",
+			candidate:  withFree(&telemetry.Reading{Value: request - 1, ObservedAt: testNow}),
+			wantReason: ReasonInsufficientMemory,
+		},
+		{
+			name:       "free a fraction below request",
+			candidate:  withFree(&telemetry.Reading{Value: request - 1e-9, ObservedAt: testNow}),
+			wantReason: ReasonInsufficientMemory,
+		},
+		{
+			name:       "zero free memory",
+			candidate:  withFree(&telemetry.Reading{Value: 0, ObservedAt: testNow}),
+			wantReason: ReasonInsufficientMemory,
+		},
+		{
+			name:       "free missing",
+			candidate:  withFree(nil),
+			wantReason: ReasonUnknownMemoryCapacity,
+		},
+		{
+			name:       "free future-dated",
+			candidate:  withFree(&telemetry.Reading{Value: 80000, ObservedAt: testNow.Add(time.Nanosecond)}),
+			wantReason: ReasonFutureTelemetry,
+		},
+		{
+			name: "free at the age limit",
+			candidate: withFree(&telemetry.Reading{
+				Value: 80000, ObservedAt: testNow.Add(-2 * time.Minute),
+			}),
+		},
+		{
+			name: "free older than max age",
+			candidate: withFree(&telemetry.Reading{
+				Value: 80000, ObservedAt: testNow.Add(-2*time.Minute - time.Nanosecond),
+			}),
+			wantReason: ReasonStaleTelemetry,
+		},
+		{
+			name:       "stale and insufficient reports stale",
+			candidate:  withFree(&telemetry.Reading{Value: 1, ObservedAt: testNow.Add(-time.Hour)}),
+			wantReason: ReasonStaleTelemetry,
+		},
+		{
+			name:       "invalid free memory",
+			candidate:  withFree(&telemetry.Reading{Value: math.NaN(), ObservedAt: testNow}),
+			wantReason: ReasonInvalidTelemetry,
+		},
+		{
+			name: "used stale, free fresh",
+			candidate: func() Candidate {
+				c := fits
+				c.Sample.MemoryUsedMiB = &telemetry.Reading{Value: 70000, ObservedAt: testNow.Add(-time.Hour)}
+				return c
+			}(),
+		},
+		{
+			name: "reserved stale, free fresh",
+			candidate: func() Candidate {
+				c := fits
+				c.Sample.MemoryReservedMiB = &telemetry.Reading{Value: 512, ObservedAt: testNow.Add(-time.Hour)}
+				return c
+			}(),
+		},
+		{
+			name: "used and reserved missing",
+			candidate: func() Candidate {
+				c := fits
+				c.Sample.MemoryUsedMiB, c.Sample.MemoryReservedMiB = nil, nil
+				return c
+			}(),
+		},
+		{
+			name: "hot GPU with free missing reports temperature",
+			candidate: func() Candidate {
+				c := withMemory(gpu(nodeA, gpu1, 95, 50), 0, testNow)
+				c.Sample.MemoryFreeMiB = nil
+				return c
+			}(),
+			wantReason: ReasonTemperatureExceeded,
+		},
+		{
+			name:       "busy GPU with insufficient memory reports utilization",
+			candidate:  withMemory(gpu(nodeA, gpu1, 60, 99), 1, testNow),
+			wantReason: ReasonUtilizationExceeded,
+		},
+		{
+			name: "stale temperature with free missing reports stale",
+			candidate: func() Candidate {
+				c := withTemp(fits, &telemetry.Reading{Value: 60, ObservedAt: testNow.Add(-time.Hour)})
+				c.Sample.MemoryFreeMiB = nil
+				return c
+			}(),
+			wantReason: ReasonStaleTelemetry,
+		},
+		{
+			name:       "missing utilization with free missing reports missing telemetry",
+			candidate:  withUtil(withFree(nil), nil),
+			wantReason: ReasonMissingTelemetry,
+		},
+	}
+
+	req := validRequest()
+	req.MemoryRequestMiB = request
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := Filter([]Candidate{tt.candidate}, req, testNow)
+			if err != nil {
+				t.Fatalf("Filter() unexpected error: %v", err)
+			}
+
+			if tt.wantReason == "" {
+				if len(result.Eligible) != 1 || len(result.Rejections) != 0 {
+					t.Fatalf("Filter() = %+v, want eligible", result)
+				}
+				return
+			}
+			if len(result.Eligible) != 0 || len(result.Rejections) != 1 {
+				t.Fatalf("Filter() = %+v, want one rejection", result)
+			}
+			if got := result.Rejections[0].Reason; got != tt.wantReason {
+				t.Fatalf("reason = %s, want %s", got, tt.wantReason)
+			}
+		})
+	}
+}
+
+func TestFilterMemoryRequestZeroSkipsCheck(t *testing.T) {
+	// Request 0 keeps v0.2 behaviour: missing, stale, future and zero
+	// free memory do not reject a GPU.
+	candidates := []Candidate{
+		gpu(nodeA, gpu1, 60, 50),
+		withMemory(gpu(nodeA, "GPU-2", 60, 50), 0, testNow),
+		withMemory(gpu(nodeB, gpu1, 60, 50), 1024, testNow.Add(-time.Hour)),
+		withMemory(gpu(nodeB, "GPU-2", 60, 50), 1024, testNow.Add(time.Hour)),
+	}
+
+	result, err := Filter(candidates, validRequest(), testNow)
+	if err != nil {
+		t.Fatalf("Filter() unexpected error: %v", err)
+	}
+	if len(result.Eligible) != len(candidates) || len(result.Rejections) != 0 {
+		t.Fatalf("Filter() = %+v, want all eligible", result)
+	}
+}
+
+func TestSelectMemoryRequestDoesNotChangeScore(t *testing.T) {
+	// Memory admits or rejects; it does not rank. The GPU with far more
+	// free memory loses to the cooler, less busy one.
+	roomy := withMemory(gpu(nodeA, gpu1, 70, 60), 80000, testNow)
+	tight := withMemory(gpu(nodeB, gpu1, 40, 10), 8192, testNow)
+	short := withMemory(gpu(nodeB, "GPU-2", 30, 0), 8191, testNow)
+
+	req := validRequest()
+	req.MemoryRequestMiB = 8192
+
+	d, err := DefaultEngine{}.Select([]Candidate{roomy, tight, short}, req, testNow)
+	if err != nil {
+		t.Fatalf("Select() unexpected error: %v", err)
+	}
+
+	plain, err := DefaultEngine{}.Select([]Candidate{roomy, tight}, validRequest(), testNow)
+	if err != nil {
+		t.Fatalf("Select() unexpected error: %v", err)
+	}
+
+	if !d.Found || d.SelectedNode != nodeB || d.SelectedGPU != gpu1 || d.Score != plain.Score {
+		t.Fatalf("Select() = %+v, want %s/%s with score %v", d, nodeB, gpu1, plain.Score)
+	}
+	wantRejections := []Rejection{{NodeName: nodeB, GPUUUID: "GPU-2", Reason: ReasonInsufficientMemory}}
+	if !slices.Equal(d.Rejections, wantRejections) {
+		t.Fatalf("Rejections = %+v, want %+v", d.Rejections, wantRejections)
+	}
+}
+
+func TestSelectMemoryRequestInputOrderIndependent(t *testing.T) {
+	candidates := []Candidate{
+		withMemory(gpu(nodeA, gpu1, 50, 20), 16384, testNow),
+		withMemory(gpu(nodeA, "GPU-2", 50, 20), 4096, testNow),
+		withMemory(gpu(nodeB, gpu1, 50, 20), 16384, testNow),
+		gpu(nodeB, "GPU-2", 30, 0),
+		withMemory(gpu(nodeB, "GPU-3", 45, 5), 16384, testNow.Add(-time.Hour)),
+	}
+	req := validRequest()
+	req.MemoryRequestMiB = 8192
+	req.TieBreakKey = testKey
+
+	want, err := DefaultEngine{}.Select(candidates, req, testNow)
+	if err != nil {
+		t.Fatalf("Select() unexpected error: %v", err)
+	}
+	if !want.Found || len(want.Rejections) != 3 {
+		t.Fatalf("Select() = %+v, want a selection and 3 rejections", want)
+	}
+
+	shuffled := slices.Clone(candidates)
+	for i := range len(shuffled) * 4 {
+		j, k := i%len(shuffled), (i*7+3)%len(shuffled)
+		shuffled[j], shuffled[k] = shuffled[k], shuffled[j]
+
+		got, err := DefaultEngine{}.Select(shuffled, req, testNow)
+		if err != nil {
+			t.Fatalf("Select() unexpected error: %v", err)
+		}
+		if got.Found != want.Found ||
+			got.SelectedNode != want.SelectedNode ||
+			got.SelectedGPU != want.SelectedGPU ||
+			got.Score != want.Score ||
+			!slices.Equal(got.Rejections, want.Rejections) {
+			t.Fatalf("order %d: Select() = %+v, want %+v", i, got, want)
 		}
 	}
 }

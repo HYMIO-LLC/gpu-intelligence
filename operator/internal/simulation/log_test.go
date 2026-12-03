@@ -15,10 +15,18 @@ import (
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
 )
 
-// capacityWord matches names that would suggest memory or free
-// capacity. No report, log key or JSON field may use them until the
-// Week 8 capacity model exists.
+// capacityWord matches names that suggest memory or free capacity.
+// Since the Week 8 capacity model only the names in allowedCapacity
+// may use them.
 var capacityWord = regexp.MustCompile(`(?i)memory|mib|capacity|free|avail|alloc|reserv`)
+
+// allowedCapacity lists the report fields and log keys that may name
+// memory: the requested amount and the free reading that admitted a
+// GPU. Used and reserved memory never appear.
+var allowedCapacity = map[string]bool{
+	"RankedGPU.MemoryFreeMiB": true,
+	keyMemoryRequest:          true,
+}
 
 // Log keys used by several assertions.
 const (
@@ -26,6 +34,7 @@ const (
 	keyMargin           = "margin"
 	keyNoSelectionCause = "noSelectionCause"
 	keyTopGroup         = "topGroup"
+	keyMemoryRequest    = "memoryRequestMiB"
 )
 
 func loadReport(t *testing.T, name string) Report {
@@ -82,7 +91,7 @@ func TestLogValues(t *testing.T) {
 		},
 		{
 			fixture: "single-node",
-			want:    map[string]any{keyMargin: 1.4}, // 68.5 − 67.1, rounded to 1e-6
+			want:    map[string]any{keyMargin: 1.4, keyMemoryRequest: 0.0}, // 68.5 − 67.1, rounded to 1e-6
 		},
 		{
 			fixture: "telemetry-outage",
@@ -91,6 +100,19 @@ func TestLogValues(t *testing.T) {
 				keyNoSelectionCause: CauseTelemetryUnavailable,
 			},
 			absent: []string{keySelectedNode, "selectedGPU", "score", "runnerUpNode", keyMargin, keyTopGroup},
+		},
+		{
+			fixture: "memory-capacity",
+			want: map[string]any{
+				keyMemoryRequest: 8192.0, keySelectedNode: "mem-node-2", keyMargin: 7.0,
+			},
+		},
+		{
+			fixture: "memory-exhausted",
+			want: map[string]any{
+				keyMemoryRequest:    40960.0,
+				keyNoSelectionCause: CauseLimitsExceeded,
+			},
 		},
 		{
 			fixture: "empty-cluster",
@@ -124,12 +146,13 @@ func TestLogValues(t *testing.T) {
 }
 
 // TestLogValuesBounded checks that the number of log keys does not grow
-// with cluster size: no per-GPU lists in a log line.
+// with cluster size: no per-GPU lists in a log line. The bound is 17
+// since memoryRequestMiB was added in Week 8.
 func TestLogValuesBounded(t *testing.T) {
 	for _, f := range loadBundledFixtures(t) {
 		r := runFixture(t, f)
-		if n := len(r.LogValues()) / 2; n > 16 {
-			t.Errorf("%s: %d log keys, want at most 16", f.Name, n)
+		if n := len(r.LogValues()) / 2; n > 17 {
+			t.Errorf("%s: %d log keys, want at most 17", f.Name, n)
 		}
 		for k, v := range logMap(t, r) {
 			switch v.(type) {
@@ -194,6 +217,33 @@ func TestNoSelectionCause(t *testing.T) {
 			want: CauseLimitsExceeded,
 		},
 		{
+			name:       "insufficient memory counts as a limit",
+			candidates: 2,
+			reasons: map[string]int{
+				scheduling.ReasonInsufficientMemory:  1,
+				scheduling.ReasonTemperatureExceeded: 1,
+			},
+			want: CauseLimitsExceeded,
+		},
+		{
+			name:       "unknown memory capacity counts as telemetry",
+			candidates: 2,
+			reasons: map[string]int{
+				scheduling.ReasonUnknownMemoryCapacity: 1,
+				scheduling.ReasonStaleTelemetry:        1,
+			},
+			want: CauseTelemetryUnavailable,
+		},
+		{
+			name:       "unknown and insufficient memory are mixed",
+			candidates: 2,
+			reasons: map[string]int{
+				scheduling.ReasonUnknownMemoryCapacity: 1,
+				scheduling.ReasonInsufficientMemory:    1,
+			},
+			want: CauseMixed,
+		},
+		{
 			name:       "mixed",
 			candidates: 2,
 			reasons: map[string]int{
@@ -232,10 +282,11 @@ func TestBundledFixturesCoverCauses(t *testing.T) {
 	}
 }
 
-// TestNoCapacityOutput enforces "no misleading capacity numbers": no
-// field or log key names memory or free capacity, and memoryUsedMiB
-// values from the fixtures never appear in any output format.
-func TestNoCapacityOutput(t *testing.T) {
+// TestCapacityOutputLimited enforces "no misleading capacity numbers":
+// only allowedCapacity fields and log keys name memory, and
+// memoryUsedMiB values from the fixtures never appear in any output
+// format, because used memory never decides admission.
+func TestCapacityOutputLimited(t *testing.T) {
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[Report](),
 		reflect.TypeFor[RankedGPU](),
@@ -243,6 +294,9 @@ func TestNoCapacityOutput(t *testing.T) {
 		reflect.TypeFor[Expectation](),
 	} {
 		for field := range typ.Fields() {
+			if allowedCapacity[typ.Name()+"."+field.Name] {
+				continue
+			}
 			if capacityWord.MatchString(field.Name) || capacityWord.MatchString(field.Tag.Get("json")) {
 				t.Errorf("%s.%s suggests capacity", typ.Name(), field.Name)
 			}
@@ -253,7 +307,7 @@ func TestNoCapacityOutput(t *testing.T) {
 		r := runFixture(t, f)
 
 		for k := range logMap(t, r) {
-			if capacityWord.MatchString(k) {
+			if !allowedCapacity[k] && capacityWord.MatchString(k) {
 				t.Errorf("%s: log key %q suggests capacity", f.Name, k)
 			}
 		}

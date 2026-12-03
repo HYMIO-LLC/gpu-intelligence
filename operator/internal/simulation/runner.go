@@ -37,10 +37,12 @@ const (
 	// CauseNoCandidates means there were no samples at all.
 	CauseNoCandidates = "NoCandidates"
 	// CauseTelemetryUnavailable means every rejection is a data problem:
-	// identity, duplicate, missing, invalid, future or stale telemetry.
+	// identity, duplicate, missing, invalid, future or stale telemetry,
+	// or unknown memory capacity.
 	CauseTelemetryUnavailable = "TelemetryUnavailable"
 	// CauseLimitsExceeded means every candidate had trustworthy data but
-	// exceeded the temperature or utilization limit.
+	// exceeded the temperature or utilization limit or had less free
+	// memory than requested.
 	CauseLimitsExceeded = "LimitsExceeded"
 	// CauseMixed means both kinds of rejection occurred.
 	CauseMixed = "Mixed"
@@ -50,14 +52,18 @@ const (
 // TopGroup means the score is within the request's ScoreTolerance of
 // the best score (equal to it when the tolerance is 0), so the order
 // inside the group comes from the tie-break, not from the score.
+//
+// MemoryFreeMiB is set only when the request states a memory need; it
+// is the reading that admitted the GPU and never affects the rank.
 type RankedGPU struct {
-	Rank               int     `json:"rank"`
-	NodeName           string  `json:"nodeName"`
-	GPUUUID            string  `json:"gpuUUID"`
-	Score              float64 `json:"score"`
-	TemperatureCelsius float64 `json:"temperatureCelsius"`
-	UtilizationPercent float64 `json:"utilizationPercent"`
-	TopGroup           bool    `json:"topGroup,omitempty"`
+	Rank               int      `json:"rank"`
+	NodeName           string   `json:"nodeName"`
+	GPUUUID            string   `json:"gpuUUID"`
+	Score              float64  `json:"score"`
+	TemperatureCelsius float64  `json:"temperatureCelsius"`
+	UtilizationPercent float64  `json:"utilizationPercent"`
+	MemoryFreeMiB      *float64 `json:"memoryFreeMiB,omitempty"`
+	TopGroup           bool     `json:"topGroup,omitempty"`
 }
 
 // RejectedGPU is a candidate removed by Filter.
@@ -125,7 +131,7 @@ func rankGPUs(eligible []scheduling.Candidate, req scheduling.Request) []RankedG
 	ranking := make([]RankedGPU, 0, len(ranked))
 	for i, r := range ranked {
 		s := r.Candidate.Sample
-		ranking = append(ranking, RankedGPU{
+		row := RankedGPU{
 			Rank:               i + 1,
 			NodeName:           s.NodeName,
 			GPUUUID:            s.GPUUUID,
@@ -133,7 +139,13 @@ func rankGPUs(eligible []scheduling.Candidate, req scheduling.Request) []RankedG
 			TemperatureCelsius: s.TemperatureCelsius.Value,
 			UtilizationPercent: s.UtilizationPercent.Value,
 			TopGroup:           r.TopGroup,
-		})
+		}
+		// Filter guarantees a free reading when memory was requested.
+		if req.MemoryRequestMiB > 0 {
+			free := s.MemoryFreeMiB.Value
+			row.MemoryFreeMiB = &free
+		}
+		ranking = append(ranking, row)
 	}
 	return ranking
 }
@@ -235,7 +247,9 @@ func noSelectionCause(candidates int, reasons map[string]int) string {
 	var data, limits int
 	for reason, n := range reasons {
 		switch reason {
-		case scheduling.ReasonTemperatureExceeded, scheduling.ReasonUtilizationExceeded:
+		case scheduling.ReasonTemperatureExceeded,
+			scheduling.ReasonUtilizationExceeded,
+			scheduling.ReasonInsufficientMemory:
 			limits += n
 		default:
 			data += n
@@ -327,14 +341,22 @@ func rejectionDetail(
 		}
 
 	case scheduling.ReasonFutureTelemetry, scheduling.ReasonStaleTelemetry:
-		// Same order as Filter: temperature, then utilization.
-		for _, m := range []struct {
+		// Same order as Filter: temperature, utilization, then free
+		// memory when the request states a memory need.
+		readings := []struct {
 			name    string
 			reading *telemetry.Reading
 		}{
 			{"temperature", s.TemperatureCelsius},
 			{"utilization", s.UtilizationPercent},
-		} {
+		}
+		if req.MemoryRequestMiB > 0 {
+			readings = append(readings, struct {
+				name    string
+				reading *telemetry.Reading
+			}{"free memory", s.MemoryFreeMiB})
+		}
+		for _, m := range readings {
 			age := now.Sub(m.reading.ObservedAt)
 			if age < 0 {
 				return fmt.Sprintf("%s observed %v in the future", m.name, -age)
@@ -351,6 +373,20 @@ func rejectionDetail(
 	case scheduling.ReasonUtilizationExceeded:
 		return fmt.Sprintf("utilization %g %% exceeds limit %g %%",
 			s.UtilizationPercent.Value, req.MaxUtilizationPercent)
+
+	case scheduling.ReasonUnknownMemoryCapacity:
+		return fmt.Sprintf("no free memory reading, %g MiB requested", req.MemoryRequestMiB)
+
+	case scheduling.ReasonInsufficientMemory:
+		detail := fmt.Sprintf("free memory %g MiB below request %g MiB",
+			s.MemoryFreeMiB.Value, req.MemoryRequestMiB)
+		// Total is shown only when all three parts are reported; it is
+		// an explanation and never decides admission.
+		if s.MemoryUsedMiB != nil && s.MemoryReservedMiB != nil {
+			detail += fmt.Sprintf(" (total %g MiB)",
+				s.MemoryUsedMiB.Value+s.MemoryFreeMiB.Value+s.MemoryReservedMiB.Value)
+		}
+		return detail
 	}
 	return ""
 }

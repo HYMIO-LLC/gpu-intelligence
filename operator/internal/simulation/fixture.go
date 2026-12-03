@@ -28,6 +28,8 @@ var knownReasons = []string{
 	scheduling.ReasonStaleTelemetry,
 	scheduling.ReasonTemperatureExceeded,
 	scheduling.ReasonUtilizationExceeded,
+	scheduling.ReasonUnknownMemoryCapacity,
+	scheduling.ReasonInsufficientMemory,
 }
 
 // Fixture is a reproducible, simulated multi-node GPU cluster snapshot
@@ -48,13 +50,14 @@ type Fixture struct {
 }
 
 // Request mirrors scheduling.Request with a JSON duration string.
-// TieBreakKey and ScoreTolerance are optional.
+// TieBreakKey, ScoreTolerance and MemoryRequestMiB are optional.
 type Request struct {
 	MaxTemperatureCelsius float64  `json:"maxTemperatureCelsius"`
 	MaxUtilizationPercent float64  `json:"maxUtilizationPercent"`
 	MaxTelemetryAge       Duration `json:"maxTelemetryAge"`
 	TieBreakKey           string   `json:"tieBreakKey,omitempty"`
 	ScoreTolerance        float64  `json:"scoreTolerance,omitempty"`
+	MemoryRequestMiB      float64  `json:"memoryRequestMiB,omitempty"`
 }
 
 // Node groups the GPUs reported for one Kubernetes Node name.
@@ -333,6 +336,7 @@ func (f Fixture) SchedulingRequest() scheduling.Request {
 		MaxTelemetryAge:       time.Duration(f.Request.MaxTelemetryAge),
 		TieBreakKey:           f.Request.TieBreakKey,
 		ScoreTolerance:        f.Request.ScoreTolerance,
+		MemoryRequestMiB:      f.Request.MemoryRequestMiB,
 	}
 }
 

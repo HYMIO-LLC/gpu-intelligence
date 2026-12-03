@@ -282,6 +282,84 @@ func TestRejectionDetail(t *testing.T) {
 	}
 }
 
+func TestRejectionDetailMemory(t *testing.T) {
+	req := scheduling.Request{
+		MaxTemperatureCelsius: 80,
+		MaxUtilizationPercent: 90,
+		MaxTelemetryAge:       2 * time.Minute,
+		MemoryRequestMiB:      8192,
+	}
+	reading := func(v float64, age time.Duration) *telemetry.Reading {
+		return &telemetry.Reading{Value: v, ObservedAt: testNow.Add(-age)}
+	}
+	sample := func(used, free, reserved *telemetry.Reading) telemetry.Sample {
+		return telemetry.Sample{
+			NodeName: testNodeA, GPUUUID: testGPU0,
+			TemperatureCelsius: reading(50, 0), UtilizationPercent: reading(10, 0),
+			MemoryUsedMiB: used, MemoryFreeMiB: free, MemoryReservedMiB: reserved,
+		}
+	}
+
+	tests := []struct {
+		name   string
+		sample telemetry.Sample
+		reason string
+		want   string
+	}{
+		{
+			name:   "unknown capacity",
+			sample: sample(reading(1024, 0), nil, nil),
+			reason: scheduling.ReasonUnknownMemoryCapacity,
+			want:   "no free memory reading, 8192 MiB requested",
+		},
+		{
+			name:   "insufficient with total",
+			sample: sample(reading(15873, 0), reading(8191, 0), reading(512, 0)),
+			reason: scheduling.ReasonInsufficientMemory,
+			want:   "free memory 8191 MiB below request 8192 MiB (total 24576 MiB)",
+		},
+		{
+			name:   "insufficient without reserved: no total",
+			sample: sample(reading(15873, 0), reading(8191, 0), nil),
+			reason: scheduling.ReasonInsufficientMemory,
+			want:   "free memory 8191 MiB below request 8192 MiB",
+		},
+		{
+			name:   "insufficient without used: no total",
+			sample: sample(nil, reading(100, 0), reading(512, 0)),
+			reason: scheduling.ReasonInsufficientMemory,
+			want:   "free memory 100 MiB below request 8192 MiB",
+		},
+		{
+			name:   "stale free memory",
+			sample: sample(nil, reading(40960, 3*time.Minute), nil),
+			reason: scheduling.ReasonStaleTelemetry,
+			want:   "free memory is 3m0s old, limit 2m0s",
+		},
+		{
+			name:   "future free memory",
+			sample: sample(nil, reading(40960, -10*time.Second), nil),
+			reason: scheduling.ReasonFutureTelemetry,
+			want:   "free memory observed 10s in the future",
+		},
+		{
+			name:   "invalid free memory",
+			sample: sample(nil, reading(-1, 0), nil),
+			reason: scheduling.ReasonInvalidTelemetry,
+			want:   "invalid memory free value",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := rejectionDetail(tt.sample, tt.reason, 1, req, testNow)
+			if got != tt.want {
+				t.Fatalf("rejectionDetail() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunExpectationMismatches(t *testing.T) {
 	f, err := Load(filepath.Join("testdata", "fixtures", "hotspot-rack.json"))
 	if err != nil {

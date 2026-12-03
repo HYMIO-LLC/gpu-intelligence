@@ -1,0 +1,16 @@
+Fixture:   memory-exhausted
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s, memory 40960 MiB
+
+No eligible GPU: all 3 candidates rejected (InsufficientMemory 3).
+No-selection cause: LimitsExceeded
+
+Eligible (0):
+
+Rejected (3):
+  NODE         GPU    REASON              DETAIL
+  full-node-1  GPU-0  InsufficientMemory  free memory 24064 MiB below request 40960 MiB (total 24576 MiB)
+  full-node-1  GPU-1  InsufficientMemory  free memory 36352 MiB below request 40960 MiB (total 81920 MiB)
+  full-node-2  GPU-0  InsufficientMemory  free memory 40959 MiB below request 40960 MiB
+
+Expectations: PASS

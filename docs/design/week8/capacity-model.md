@@ -57,8 +57,8 @@ make lint
 
 ## Day 2 — Capacity Model Design
 
-Status: **design approved 12/2, not implemented.** Day 3 adds the telemetry fields,
-Day 4 the Filter check. No code changes on Day 2.
+Status: **design approved 12/2; implemented on Day 3 (telemetry) and
+Day 4 (Filter).** No code changes on Day 2.
 
 ### Goal and Non-Goals
 
@@ -312,3 +312,88 @@ bin/golangci-lint run --new-from-rev=fddff58 ./...
 Not done on Day 3: a kind run with the new series scraped by
 Prometheus. The Week 9 read-only demo covers it together with the
 Filter check.
+
+## Day 4 — Filter Memory Check
+
+Implements the admission rule, request validation, filter order and
+reasons from the Day 2 design without deviation. Decisions taken
+during implementation, where the design left the detail open, are
+listed under "Choices".
+
+Code:
+
+| Area | Change |
+|---|---|
+| `scheduling.Request` | `MemoryRequestMiB` (default 0 = check skipped) |
+| `Request.Validate` | `MemoryRequestMiB` finite and within [0, `MaxMemoryRequestMiB`]; `MaxMemoryRequestMiB = 1 << 20` (1 TiB). Errors wrap `ErrInvalidRequest` |
+| Reasons | `UnknownMemoryCapacity`, `InsufficientMemory`, after the existing eight |
+| `Filter` | Steps 7–10 only when `MemoryRequestMiB > 0`: Free present, not future-dated, not older than `MaxTelemetryAge`, Free ≥ request. Used and Reserved never decide |
+| Fixtures | Optional `request.memoryRequestMiB`; new `memory-capacity` and `memory-exhausted` |
+| Report | Request line shows `memory N MiB`; Eligible table gets a `FREE MiB` column and `RankedGPU.memoryFreeMiB` is set only when memory was requested; detail strings for the new reasons and for stale / future free memory |
+| Decision log | `memoryRequestMiB` on every line |
+
+Choices:
+
+| Question | Choice | Reason |
+|---|---|---|
+| No-selection cause for the new reasons | `InsufficientMemory` counts as `LimitsExceeded`; `UnknownMemoryCapacity` as `TelemetryUnavailable` | Insufficient memory is measured, trusted data and needs capacity; unknown capacity is a data problem and needs the exporter fixed |
+| Total memory in the report | Only in the `InsufficientMemory` detail, and only when Used and Reserved are both present | Explains the shortfall; Total never decides admission |
+| Free memory in the report | Only when memory was requested | Existing reports and goldens stay unchanged; the value shown is the one that admitted the GPU |
+| Log key | `memoryRequestMiB` always present, 0 when not requested | Same key set on every line; per-GPU memory is not logged, so the line stays bounded. Bound raised from 16 to 17 keys |
+| Capacity guard test | `TestNoCapacityOutput` (Week 7) becomes `TestCapacityOutputLimited` | Only `RankedGPU.MemoryFreeMiB` and `memoryRequestMiB` may name memory; Used values still never appear in any output |
+
+Fixture `memory-capacity` (request 8192 MiB) selects
+`mem-node-2/GPU-0` (86.0) and covers, one GPU each: free equal to the
+request (eligible, 79.0), one MiB short, free missing, free stale,
+free future-dated, stale Used with fresh Free (eligible), 80 GiB free
+but busier (eligible, 58.0: memory does not raise the score), hot
+with Free missing (`TemperatureExceeded`), busy with too little
+memory (`UtilizationExceeded`), and negative Free
+(`InvalidTelemetry`). Scores were checked by hand:
+0.7 × (100 − util) + 0.3 × 100 at full temperature headroom.
+
+Fixture `memory-exhausted` (request 40960 MiB) has three GPUs with
+trusted data and too little memory; the result is no selection with
+cause `LimitsExceeded`.
+
+Test plan coverage (Day 2 table):
+
+| Case | Test | Result |
+|---|---|---|
+| Request 0, any memory readings | `TestFilterMemoryRequestZeroSkipsCheck`, Day 3 `TestSelectMemoryCapacityReadingsKeepDecision`, 14 existing fixtures and goldens | Unchanged |
+| Request > 0, Free missing | `TestFilterMemoryRequest`, `memory-capacity` | `UnknownMemoryCapacity` |
+| Free equal to request | same | Eligible |
+| Free one MiB below request (and 1e-9 below, and 0) | same | `InsufficientMemory` |
+| Free future-dated / older than `MaxTelemetryAge` / at the limit | same | `FutureTelemetry` / `StaleTelemetry` / eligible |
+| Used or Reserved stale, Free fresh | same | Eligible |
+| Hot GPU with Free missing; busy GPU with too little memory; stale temperature with Free missing | same | `TemperatureExceeded`; `UtilizationExceeded`; `StaleTelemetry` |
+| Request NaN, ±Inf, negative, above 1 TiB, bytes passed as MiB | `TestRequestValidate` | `ErrInvalidRequest` |
+| Free or Reserved negative, NaN or Inf | Day 3 telemetry tests, `TestFilterMemoryRequest` | Fetch error / `InvalidTelemetry` |
+| Memory does not change the score | `TestSelectMemoryRequestDoesNotChangeScore`, `memory-capacity` | Winner by score, not by free memory |
+| Shuffled input with a memory request | `TestSelectMemoryRequestInputOrderIndependent`, bundled-fixture order tests | Identical Decision |
+| Report details and causes | `TestRejectionDetailMemory`, `TestNoSelectionCause`, `TestLogValues`, goldens | As listed above |
+
+Verification (in `operator/`):
+
+```sh
+go test -race ./internal/scheduling/... ./internal/simulation/... ./cmd/scheduling-sim/
+go run ./cmd/scheduling-sim internal/simulation/testdata/fixtures/*.json
+make test
+make lint
+bin/golangci-lint run --new-from-rev=79fc2b0 ./...
+```
+
+| Check | Result |
+|---|---|
+| `internal/scheduling` | Pass, 100 % statements |
+| `internal/simulation` | Pass, 98.7 % statements |
+| `cmd/scheduling-sim` | Pass, 89.4 % statements |
+| Race detector | Clean |
+| 16 bundled fixtures | All expectations pass; the 14 existing goldens unchanged |
+| `bias-stability.txt` | Only a new `memory-capacity` row in the margin table |
+| `make test` | Pass |
+| `make lint` | 68 issues, all pre-existing; 0 new |
+
+Open for Day 5: free memory is a snapshot. Two decisions made before
+the next scrape can both be admitted against the same free memory;
+the reservation design addresses this.

@@ -49,6 +49,7 @@ Bias and stability analysis, scheduling v0.2 (seed 20261127, request 80 °C / 90
   hotspot-rack           3.500    5.00           2.33 °C
   keyed-tie              0.000    0.00           0.00 °C
   lexical-tie            0.000    0.00           0.00 °C
+  memory-capacity        7.000    10.00          4.67 °C
   single-node            1.400    2.00           0.93 °C
   telemetry-gaps         11.500   16.43          7.67 °C
   tolerance-lower-score  -1.400   -2.00          -0.93 °C

@@ -1,0 +1,29 @@
+{
+  "name": "memory-capacity",
+  "description": "A workload requests 8192 MiB. Only the free memory reading decides admission: it must be present, fresh and at least the request. Memory checks run after the temperature and utilization checks, so earlier reasons win, and free memory never changes the score.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m", "memoryRequestMiB": 8192},
+  "nodes": [
+    {
+      "name": "mem-node-1",
+      "gpus": [
+        {"uuid": "GPU-0", "note": "free exactly equal to the request: admitted", "temperatureCelsius": {"value": 55, "age": "15s"}, "utilizationPercent": {"value": 30, "age": "15s"}, "memoryUsedMiB": {"value": 15872, "age": "15s"}, "memoryFreeMiB": {"value": 8192, "age": "15s"}, "memoryReservedMiB": {"value": 512, "age": "15s"}, "expect": {"score": 79}},
+        {"uuid": "GPU-1", "note": "one MiB short", "temperatureCelsius": {"value": 45, "age": "15s"}, "utilizationPercent": {"value": 5, "age": "15s"}, "memoryUsedMiB": {"value": 15873, "age": "15s"}, "memoryFreeMiB": {"value": 8191, "age": "15s"}, "memoryReservedMiB": {"value": 512, "age": "15s"}, "expect": {"reason": "InsufficientMemory"}},
+        {"uuid": "GPU-2", "note": "exporter without the free memory counter: capacity unknown", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryUsedMiB": {"value": 1024, "age": "15s"}, "expect": {"reason": "UnknownMemoryCapacity"}},
+        {"uuid": "GPU-3", "note": "free memory reading older than the 2m limit", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryFreeMiB": {"value": 40960, "age": "3m"}, "expect": {"reason": "StaleTelemetry"}},
+        {"uuid": "GPU-4", "note": "free memory reading 10s in the future", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryFreeMiB": {"value": 40960, "age": "-10s"}, "expect": {"reason": "FutureTelemetry"}}
+      ]
+    },
+    {
+      "name": "mem-node-2",
+      "gpus": [
+        {"uuid": "GPU-0", "note": "used reading 10m old is ignored; free is fresh", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "memoryUsedMiB": {"value": 70000, "age": "10m"}, "memoryFreeMiB": {"value": 12288, "age": "15s"}, "expect": {"score": 86}},
+        {"uuid": "GPU-1", "note": "80 GiB free but busier: memory does not raise the score", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 60, "age": "15s"}, "memoryFreeMiB": {"value": 81920, "age": "15s"}, "expect": {"score": 58}},
+        {"uuid": "GPU-2", "note": "too hot and no free reading: temperature is reported first", "temperatureCelsius": {"value": 85, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-3", "note": "too busy and too little memory: utilization is reported first", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 95, "age": "15s"}, "memoryFreeMiB": {"value": 1024, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}},
+        {"uuid": "GPU-4", "note": "negative free memory is invalid telemetry", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 10, "age": "15s"}, "memoryFreeMiB": {"value": -1, "age": "15s"}, "expect": {"reason": "InvalidTelemetry"}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "mem-node-2", "selectedGPU": "GPU-0", "score": 86}
+}

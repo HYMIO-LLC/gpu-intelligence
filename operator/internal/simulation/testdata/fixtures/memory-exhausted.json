@@ -1,0 +1,22 @@
+{
+  "name": "memory-exhausted",
+  "description": "A workload requests 40960 MiB. Every GPU has fresh, valid telemetry and is within the temperature and utilization limits, but none has that much free memory. The cause is LimitsExceeded, not TelemetryUnavailable: the data is trusted, the capacity is not there.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m", "memoryRequestMiB": 40960},
+  "nodes": [
+    {
+      "name": "full-node-1",
+      "gpus": [
+        {"uuid": "GPU-0", "note": "idle and cool but only 24 GiB in total", "temperatureCelsius": {"value": 35, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryUsedMiB": {"value": 0, "age": "15s"}, "memoryFreeMiB": {"value": 24064, "age": "15s"}, "memoryReservedMiB": {"value": 512, "age": "15s"}, "expect": {"reason": "InsufficientMemory"}},
+        {"uuid": "GPU-1", "note": "80 GiB card with most memory in use", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "memoryUsedMiB": {"value": 45056, "age": "15s"}, "memoryFreeMiB": {"value": 36352, "age": "15s"}, "memoryReservedMiB": {"value": 512, "age": "15s"}, "expect": {"reason": "InsufficientMemory"}}
+      ]
+    },
+    {
+      "name": "full-node-2",
+      "gpus": [
+        {"uuid": "GPU-0", "note": "1 MiB short; used and reserved not reported, so no total", "temperatureCelsius": {"value": 50, "age": "15s"}, "utilizationPercent": {"value": 10, "age": "15s"}, "memoryFreeMiB": {"value": 40959, "age": "15s"}, "expect": {"reason": "InsufficientMemory"}}
+      ]
+    }
+  ],
+  "expect": {"found": false}
+}

@@ -41,6 +41,10 @@ func WriteText(w io.Writer, r Report) error {
 	if r.Request.ScoreTolerance > 0 {
 		fmt.Fprintf(&b, ", score tolerance %g", r.Request.ScoreTolerance)
 	}
+	memory := r.Request.MemoryRequestMiB > 0
+	if memory {
+		fmt.Fprintf(&b, ", memory %g MiB", r.Request.MemoryRequestMiB)
+	}
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "\n%s\n", r.Summary)
 	if r.NoSelectionCause != "" {
@@ -51,7 +55,11 @@ func WriteText(w io.Writer, r Report) error {
 	if len(r.Ranking) > 0 {
 		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		// Write errors on tw surface from Flush below.
-		_, _ = fmt.Fprintln(tw, "  RANK\tNODE\tGPU\tSCORE\tTEMP °C\tUTIL %\tNOTE")
+		header := "  RANK\tNODE\tGPU\tSCORE\tTEMP °C\tUTIL %\t"
+		if memory {
+			header += "FREE MiB\t"
+		}
+		_, _ = fmt.Fprintln(tw, header+"NOTE")
 		for _, g := range r.Ranking {
 			note := ""
 			switch {
@@ -60,9 +68,13 @@ func WriteText(w io.Writer, r Report) error {
 			case g.TopGroup:
 				note = "top group, not chosen"
 			}
-			_, _ = fmt.Fprintf(tw, "  %d\t%s\t%s\t%.3f\t%g\t%g\t%s\n",
+			_, _ = fmt.Fprintf(tw, "  %d\t%s\t%s\t%.3f\t%g\t%g\t",
 				g.Rank, display(g.NodeName), display(g.GPUUUID),
-				g.Score, g.TemperatureCelsius, g.UtilizationPercent, note)
+				g.Score, g.TemperatureCelsius, g.UtilizationPercent)
+			if memory && g.MemoryFreeMiB != nil {
+				_, _ = fmt.Fprintf(tw, "%g\t", *g.MemoryFreeMiB)
+			}
+			_, _ = fmt.Fprintln(tw, note)
 		}
 		if err := tw.Flush(); err != nil {
 			return err

@@ -1,6 +1,6 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/2 (Week 8 Day 3). Describes what is implemented
+Status as of 12/3 (Week 8 Day 4). Describes what is implemented
 (v0.2) and where later weeks plug in.
 
 Related documents:
@@ -64,7 +64,7 @@ This keeps the decision logic testable without a cluster.
 ```
 Request ──► Validate ──► invalid ──────────────► error (ErrInvalidRequest)
                 │
-Candidates ─────┴─► Filter (8 ordered checks, fail closed)
+Candidates ─────┴─► Filter (6 ordered checks, 4 more for a memory request; fail closed)
                        ├─► Rejections: one reason each, sorted
                        └─► Eligible, sorted by NodeName, GPUUUID
                                │
@@ -96,9 +96,10 @@ These held in v0.1 and hold in v0.2:
    input order.
 4. `Found=false` is not an error. An invalid request is.
 5. Scores are finite and within [0, 100].
-6. Used memory is never treated as free capacity. Free and reserved
-   memory readings are validated (step 4) but do not yet decide
-   eligibility (Week 8 Day 4).
+6. Only the free memory reading decides admission, and only when the
+   request states a memory need. Unknown capacity is never treated as
+   enough. Used memory is never treated as free capacity, and memory
+   never changes the score.
 7. Stateless and safe for concurrent use.
 
 ## Explanation Layer
@@ -107,12 +108,12 @@ These held in v0.1 and hold in v0.2:
 
 | Output | Content |
 |---|---|
-| Ranking | Every eligible GPU with rank, score, inputs |
+| Ranking | Every eligible GPU with rank, score, inputs; free memory when memory was requested |
 | Rejected | Every rejected candidate with reason and a detail string |
 | Summary | One sentence: winner and margin or tie, or no-selection reason counts |
-| No-selection cause | `NoCandidates`, `TelemetryUnavailable`, `LimitsExceeded`, `Mixed` |
+| No-selection cause | `NoCandidates`, `TelemetryUnavailable` (includes `UnknownMemoryCapacity`), `LimitsExceeded` (includes `InsufficientMemory`), `Mixed` |
 | Expectation | Comparison with the fixture's expected outcome |
-| `LogValues()` | One bounded structured log line per decision (≤ 16 keys); the tie-break key is not logged |
+| `LogValues()` | One bounded structured log line per decision (≤ 17 keys, including `memoryRequestMiB`); the tie-break key and per-GPU memory are not logged |
 
 The runner builds its ranking with `scheduling.Rank` and refuses to
 explain a decision that disagrees with it, so other `Engine`
@@ -124,7 +125,7 @@ implementations are still checked.
 |---|---|---|
 | Unit | `scheduling/*_test.go` | Every validation boundary, rejection reason, score formula, comfort band, ranking, hash tie-break, tolerance, 100 % statements |
 | Simulation (Go) | `scheduling/simulation_test.go` | Multi-node clusters, reference model with keys and tolerances on 500 random clusters |
-| Fixtures (data) | `simulation/testdata/fixtures` + `dataset_test.go` | 14 scenarios checked against the real engine; dataset coverage |
+| Fixtures (data) | `simulation/testdata/fixtures` + `dataset_test.go` | 16 scenarios checked against the real engine; dataset coverage |
 | Report goldens | `simulation/testdata/reports` | Explanation output is reviewed and stable |
 | Order and conflicts | `permutation_test.go` | Report-level order independence, 40,320 exhaustive orders |
 | Bias and stability | `analysis_test.go` | Fairness and flapping with and without key, tolerance sweep; numbers pinned in a golden file |
@@ -135,7 +136,7 @@ implementations are still checked.
 | Week | Change | Touches |
 |---|---|---|
 | 8 | v0.2 scoring, tie-break key, tolerance, `Rank` (done, Day 1) | `scheduling`, `simulation` |
-| 8 | Capacity model: free / used / reserved / requested memory (MiB), unknown capacity fails closed (designed Day 2, telemetry and mock exporter done Day 3, see `week8/capacity-model.md`) | `telemetry` model, new Filter check, fixtures |
+| 8 | Capacity model: free / used / reserved / requested memory (MiB), unknown capacity fails closed (designed Day 2, telemetry and mock exporter Day 3, Filter check Day 4; see `week8/capacity-model.md`) | `telemetry` model, new Filter check, fixtures |
 | 8 | Reservation and double-allocation design (document only) | design |
 | 9 | Node snapshot adapter: Node/GPU identity mapping (decides shared UUID policy), read-only Node list, Candidates at a fixed `now`; consider smoothed readings | new adapter package, RBAC review |
 | 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
@@ -148,8 +149,7 @@ implementations are still checked.
 |---|---|
 | Same GPU UUID on two Nodes treated as two GPUs | Week 9 identity mapping |
 | Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 smoothing or Week 10 current placement |
-| Memory reading freshness not checked | Week 8 capacity model (Free checked when memory is requested) |
-| No reservation: concurrent decisions can pick the same GPU | Week 8 design |
+| No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Week 8 Day 5 design |
 | Whitespace-only identity accepted | Review |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |
 | System diagrams in `docs/architecture` predate this subsystem | Update needs a LaTeX toolchain (not installed locally) |

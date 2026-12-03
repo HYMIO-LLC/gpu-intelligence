@@ -22,17 +22,24 @@ const (
 // in score points. 10 points equal about 14 % utilization.
 const MaxScoreTolerance = 10
 
+// MaxMemoryRequestMiB is the largest accepted Request.MemoryRequestMiB
+// (1 TiB). It is an input sanity bound that catches unit mistakes such
+// as bytes passed as MiB, not a claim about any GPU model.
+const MaxMemoryRequestMiB = 1 << 20
+
 // Rejection reasons. Each rejected candidate receives exactly one
 // reason: the first failed check in the order documented on Filter.
 const (
-	ReasonInvalidIdentity     = "InvalidIdentity"
-	ReasonDuplicateGPU        = "DuplicateGPU"
-	ReasonMissingTelemetry    = "MissingTelemetry"
-	ReasonInvalidTelemetry    = "InvalidTelemetry"
-	ReasonFutureTelemetry     = "FutureTelemetry"
-	ReasonStaleTelemetry      = "StaleTelemetry"
-	ReasonTemperatureExceeded = "TemperatureExceeded"
-	ReasonUtilizationExceeded = "UtilizationExceeded"
+	ReasonInvalidIdentity       = "InvalidIdentity"
+	ReasonDuplicateGPU          = "DuplicateGPU"
+	ReasonMissingTelemetry      = "MissingTelemetry"
+	ReasonInvalidTelemetry      = "InvalidTelemetry"
+	ReasonFutureTelemetry       = "FutureTelemetry"
+	ReasonStaleTelemetry        = "StaleTelemetry"
+	ReasonTemperatureExceeded   = "TemperatureExceeded"
+	ReasonUtilizationExceeded   = "UtilizationExceeded"
+	ReasonUnknownMemoryCapacity = "UnknownMemoryCapacity"
+	ReasonInsufficientMemory    = "InsufficientMemory"
 )
 
 // ErrInvalidRequest is wrapped by every Request validation error.
@@ -46,6 +53,7 @@ var ErrInvalidRequest = errors.New("invalid scheduling request")
 // ScoreTolerance must be finite and within [0, 10], and a non-zero
 // tolerance requires a non-empty TieBreakKey: without a key every
 // tolerance tie would go to the lexically first GPU.
+// MemoryRequestMiB must be finite and within [0, MaxMemoryRequestMiB].
 func (r Request) Validate() error {
 	if math.IsNaN(r.MaxTemperatureCelsius) ||
 		math.IsInf(r.MaxTemperatureCelsius, 0) ||
@@ -99,6 +107,18 @@ func (r Request) Validate() error {
 		)
 	}
 
+	if math.IsNaN(r.MemoryRequestMiB) ||
+		math.IsInf(r.MemoryRequestMiB, 0) ||
+		r.MemoryRequestMiB < 0 ||
+		r.MemoryRequestMiB > MaxMemoryRequestMiB {
+		return fmt.Errorf(
+			"%w: MemoryRequestMiB must be within [0, %d], got %v",
+			ErrInvalidRequest,
+			MaxMemoryRequestMiB,
+			r.MemoryRequestMiB,
+		)
+	}
+
 	return nil
 }
 
@@ -128,11 +148,22 @@ type FilterResult struct {
 //  6. Limits: temperature <= MaxTemperatureCelsius and utilization
 //     <= MaxUtilizationPercent. Values equal to a limit pass.
 //
-// Memory readings (MemoryUsedMiB, MemoryFreeMiB, MemoryReservedMiB)
-// are not required; when present they must pass step 4 but do not
-// affect eligibility otherwise. MemoryUsedMiB is never interpreted as
-// free capacity. An invalid request returns an error; an empty candidate
-// list returns an empty result. The input slice is not modified.
+// Only when MemoryRequestMiB > 0, the free memory reading decides
+// admission:
+//
+//  7. Present, else UnknownMemoryCapacity. Unknown capacity is never
+//     treated as enough.
+//  8. Not future-dated (FutureTelemetry).
+//  9. Not older than MaxTelemetryAge (StaleTelemetry).
+//  10. MemoryFreeMiB >= MemoryRequestMiB, else InsufficientMemory.
+//     Equality passes; values are compared exactly.
+//
+// Memory readings are otherwise optional: when present they must pass
+// step 4. MemoryUsedMiB and MemoryReservedMiB never decide eligibility,
+// so a stale used reading is ignored, and used memory is never
+// interpreted as free capacity. An invalid request returns an error;
+// an empty candidate list returns an empty result. The input slice is
+// not modified.
 func Filter(
 	candidates []Candidate,
 	request Request,
@@ -219,6 +250,36 @@ func rejectReason(
 		return ReasonUtilizationExceeded
 	}
 
+	if request.MemoryRequestMiB > 0 {
+		return memoryRejectReason(s.MemoryFreeMiB, request, now)
+	}
+
+	return ""
+}
+
+// memoryRejectReason applies Filter steps 7–10 to the free memory
+// reading. ClaimedMiB is 0 in v0.2, so available memory is the free
+// reading itself.
+func memoryRejectReason(
+	free *telemetry.Reading,
+	request Request,
+	now time.Time,
+) string {
+	if free == nil {
+		return ReasonUnknownMemoryCapacity
+	}
+
+	age := now.Sub(free.ObservedAt)
+	if age < 0 {
+		return ReasonFutureTelemetry
+	}
+	if age > request.MaxTelemetryAge {
+		return ReasonStaleTelemetry
+	}
+
+	if free.Value < request.MemoryRequestMiB {
+		return ReasonInsufficientMemory
+	}
 	return ""
 }
 

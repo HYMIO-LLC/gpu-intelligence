@@ -1,0 +1,23 @@
+Fixture:   memory-capacity
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s, memory 8192 MiB
+
+Selected mem-node-2/GPU-0 with score 86.000; 3 of 10 candidates eligible, 7 rejected. It leads mem-node-1/GPU-0 (79.000) by 7.000.
+
+Eligible (3):
+  RANK  NODE        GPU    SCORE   TEMP °C  UTIL %  FREE MiB  NOTE
+  1     mem-node-2  GPU-0  86.000  50       20      12288     selected
+  2     mem-node-1  GPU-0  79.000  55       30      8192
+  3     mem-node-2  GPU-1  58.000  50       60      81920
+
+Rejected (7):
+  NODE        GPU    REASON                 DETAIL
+  mem-node-1  GPU-1  InsufficientMemory     free memory 8191 MiB below request 8192 MiB (total 24576 MiB)
+  mem-node-1  GPU-2  UnknownMemoryCapacity  no free memory reading, 8192 MiB requested
+  mem-node-1  GPU-3  StaleTelemetry         free memory is 3m0s old, limit 2m0s
+  mem-node-1  GPU-4  FutureTelemetry        free memory observed 10s in the future
+  mem-node-2  GPU-2  TemperatureExceeded    temperature 85 °C exceeds limit 80 °C
+  mem-node-2  GPU-3  UtilizationExceeded    utilization 95 % exceeds limit 90 %
+  mem-node-2  GPU-4  InvalidTelemetry       invalid memory free value
+
+Expectations: PASS
