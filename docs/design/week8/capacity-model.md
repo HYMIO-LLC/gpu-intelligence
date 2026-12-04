@@ -397,3 +397,236 @@ bin/golangci-lint run --new-from-rev=79fc2b0 ./...
 Open for Day 5: free memory is a snapshot. Two decisions made before
 the next scrape can both be admitted against the same free memory;
 the reservation design addresses this.
+
+## Day 5 — Reservation and Double Allocation (Design)
+
+Status: **proposed 12/4, document only.** No code changes. A
+reservation needs state that outlives one decision, so it cannot live
+in the stateless `scheduling` package; implementation is proposed
+together with the decision API (Week 10). Open questions are listed at
+the end.
+
+### Problem
+
+Free memory is a snapshot. Prometheus scrapes every 15 s
+(`deploy/monitoring/prometheus.yaml`), and a placed workload takes
+further time to start and allocate memory. Until the next scrape after
+that allocation, memory promised by one decision is still reported as
+free and can be promised again.
+
+Example, one GPU with 24000 MiB free, two workloads requesting
+16000 MiB each:
+
+| Time | Event | Free (telemetry) | Promised | Day 4 result |
+|---|---|---|---|---|
+| 0 s | Scrape | 24000 | 0 | — |
+| 2 s | Decision A | 24000 | 16000 | Admitted |
+| 6 s | Decision B | 24000 | 32000 | **Admitted: oversubscribed by 8000 MiB** |
+| 15 s | Scrape (A still starting) | 24000 | 32000 | — |
+
+Sources of double allocation:
+
+| # | Source | Window | Addressed by |
+|---|---|---|---|
+| D1 | Several decisions between two scrapes | Scrape interval plus query time | Claims (this design) |
+| D2 | Workload placed but not yet holding memory (image pull, init) | Seconds to minutes | Claims with a time limit |
+| D3 | Workload grows after start beyond its request (framework caches) | Workload lifetime | Not by the scheduler. The request must state the peak; isolation needs MIG or whole-GPU allocation |
+| D4 | Workloads not placed through this engine | Always | Not detectable in advance; visible in Free after the next scrape |
+| D5 | Two deciders at once (two replicas or two callers) | Any time | A single serialized claim ledger |
+
+### Goals and Non-Goals
+
+Goals:
+
+- Memory promised by earlier decisions is subtracted before admission,
+  so claims never exceed the last observed free memory of a GPU.
+- `scheduling` stays stateless, deterministic and clock-free; claims
+  are an input like telemetry.
+- Fail closed: when unsure whether a claim still holds, keep it. Keeping
+  a claim too long under-uses a GPU; releasing it too early allows
+  double allocation.
+
+Non-goals:
+
+- Binding Pods or choosing the device inside kubelet.
+- Enforcing memory limits on a shared GPU.
+- MIG instances, multi-GPU requests, preemption.
+
+### Claim
+
+A claim is memory promised to one decision on one GPU:
+
+| Field | Meaning |
+|---|---|
+| `ID` | Unique name |
+| `NodeName`, `GPUUUID` | The GPU the decision selected |
+| `MemoryMiB` | The request's `MemoryRequestMiB` |
+| `Owner` | Workload identity, the same value as `TieBreakKey` (for example a Pod UID) |
+| `CreatedAt`, `ExpiresAt` | Decision time and `CreatedAt + ClaimTTL` |
+
+`ClaimedMiB` of a GPU is the sum of `MemoryMiB` over its active claims.
+Admission becomes the rule already written on Day 2:
+
+```
+AvailableMiB = FreeMiB − ClaimedMiB
+eligible     ⇔ AvailableMiB ≥ MemoryRequestMiB
+```
+
+`ClaimedMiB > FreeMiB` gives a negative available amount and the GPU
+is rejected as `InsufficientMemory`.
+
+### Engine Contract (v0.3)
+
+| Change | Rule |
+|---|---|
+| `Candidate.ClaimedMiB float64` | Computed by the caller from the ledger. Default 0 keeps Day 4 behaviour |
+| Validation | Finite and ≥ 0. Otherwise the candidate is rejected with a new reason `InvalidClaim` (fail closed; a bad ledger value never admits a GPU) |
+| When applied | Only when `MemoryRequestMiB > 0`, like the rest of the memory check |
+| Step 10 | `FreeMiB − ClaimedMiB ≥ MemoryRequestMiB`; order and other reasons unchanged |
+| Score | Unchanged; claims admit or reject, they do not rank |
+| Report detail | `free 24000 MiB, claimed 16000 MiB, available 8000 MiB below request 16000 MiB` |
+| Fixtures | Optional per-GPU `claimedMiB` |
+
+### Ledger and Atomicity
+
+Selecting and claiming must be one step: if two decisions read the
+ledger before either writes, both can claim the same memory (D5).
+
+| Option | Atomic | Survives restart | Several deciders | Cost |
+|---|---|---|---|---|
+| A. In-process map with a mutex | Yes, in one process | **No**: a restart forgets every claim, which releases them early | No | None |
+| B. One custom resource per claim, decisions serialized by the leader | Yes | Yes, rebuilt from the API | Leader only | One API write per decision |
+| C. One ledger object per GPU, optimistic concurrency (`resourceVersion`) | Yes, by retry | Yes | Yes | Writes and conflicts concentrate on popular GPUs |
+| D. Annotations on Node objects | By retry | Yes | Yes | Contends with other controllers; needs Node write RBAC (today: get, list, watch only) |
+
+**Proposal: B.** The manager already runs with leader election
+(`--leader-elect`), so one process at a time can serve decisions.
+
+Decision flow on the leader:
+
+1. Take the ledger lock.
+2. Build candidates (Week 9 snapshot adapter) and set each
+   `ClaimedMiB` from active claims.
+3. Run `Select`.
+4. If a GPU was selected and memory was requested, create the claim
+   resource. Only after the write succeeds is the decision returned.
+   If the write fails, no decision is returned and nothing is claimed.
+5. Release the lock.
+
+On start and on leader change, the new leader lists all claims, drops
+expired ones and reports not ready until this is done. Non-leaders do
+not serve decisions.
+
+Proposed resource: cluster-scoped `GPUMemoryClaim` in `gpu.hymio.dev`.
+RBAC adds get, list, watch, create and delete on it; Node permissions
+stay read-only.
+
+### Lifecycle
+
+| Trigger | Effect |
+|---|---|
+| Explicit release by the caller (workload finished, failed or placed elsewhere) | Claim deleted |
+| `now ≥ ExpiresAt` | Claim ignored and deleted at the next decision |
+| Owner Pod deleted | Claim deleted (needs a Pod watch; later step) |
+
+`ClaimTTL` is proposed as 10 minutes and configurable. Expiry uses the
+`now` passed to the decision; the ledger takes an injectable clock.
+
+Not a release trigger: "telemetry already shows the memory as used".
+When several workloads start on one GPU, a drop in Free cannot be
+attributed to a single claim, and releasing early is the unsafe
+direction. The cost is double counting: once a workload runs, its
+memory is subtracted both through Used (lower Free) and through its
+claim. A GPU then looks up to the claimed amount fuller than it is,
+for at most `ClaimTTL` or until release. This is accepted as the safe
+error.
+
+### Fail-Closed Rules
+
+| Situation | Behaviour |
+|---|---|
+| Ledger not loaded (start, leader change) | No decisions; readiness false |
+| Claim write fails | No decision returned; the caller retries |
+| Claim expired | Ignored, then deleted |
+| Claim for a GPU no longer reported | Kept until expiry; the GPU is not a candidate anyway |
+| `ClaimedMiB > FreeMiB` | `InsufficientMemory` |
+| `ClaimedMiB` NaN, ±Inf or negative | `InvalidClaim` |
+| Free memory unknown | `UnknownMemoryCapacity` (unchanged) |
+| Claim `CreatedAt` in the future (clock skew) | Active until `ExpiresAt` |
+
+### What Claims Do Not Solve
+
+- **Device choice in Kubernetes.** With whole-GPU requests
+  (`nvidia.com/gpu`), kubelet's device plugin picks the device on the
+  Node. A recommended GPU UUID can only be enforced at Node level
+  (node selector or affinity). GPU-level placement needs device plugin
+  cooperation or Dynamic Resource Allocation (stable since Kubernetes
+  1.34); not planned yet.
+- **Shared GPUs.** Time-slicing and MPS give no memory isolation; a
+  workload that exceeds its request can exhaust memory for its
+  neighbours. Claims assume workloads stay within their stated request.
+  MIG isolates memory but is out of scope.
+- D3 (growth after start) and D4 (workloads placed elsewhere).
+
+### Test Plan (Implementation)
+
+| Area | Case | Expected |
+|---|---|---|
+| Filter | `ClaimedMiB = 0` | Identical to Day 4 on all fixtures |
+| Filter | Free − Claimed equal to request / one MiB below | Eligible / `InsufficientMemory` |
+| Filter | Claimed > Free | `InsufficientMemory` |
+| Filter | Claimed NaN, ±Inf, negative | `InvalidClaim` |
+| Filter | Request 0 with any claims | Claims ignored |
+| Ledger | N concurrent decisions on one GPU (race detector) | Sum of claims never exceeds Free |
+| Ledger | Expiry with an injected clock | Released exactly at `ExpiresAt` |
+| Ledger | Claim write fails | No decision, no claim |
+| Ledger | Restart | Claims rebuilt; not ready until loaded |
+| envtest | `GPUMemoryClaim` create, list, delete; only the leader serves | As above |
+| Simulation | New sequence runner: several requests against one snapshot | Without claims the example above oversubscribes; with claims decision B is rejected |
+
+### Open Questions
+
+1. Implement with the decision API in Week 10?
+2. `ClaimTTL` default of 10 minutes?
+3. New reason `InvalidClaim`, or treat a bad ledger value as an engine
+   error for the whole decision?
+4. Requests with `MemoryRequestMiB = 0` ignore claims. Should a request
+   be able to claim a whole GPU instead?
+5. Resource name and scope: cluster-scoped `GPUMemoryClaim`?
+
+## Week 8 Review (Day 5)
+
+Delivered:
+
+| Day | Commit | Content |
+|---|---|---|
+| 1 (11/30) | `cb46b21` | Scheduling v0.2: comfort band, keyed tie-break, score tolerance, `Rank` |
+| 2 (12/1–12/2) | `a3a0c0f`, `fddff58` | Capacity model design and decisions |
+| 3 (12/2) | `79fc2b0` | Free and reserved memory telemetry, mock exporter |
+| 4 (12/3) | `67643c6` | Filter memory check, two reasons, two fixtures |
+| 5 (12/4) | this commit | Reservation design, review, regression |
+
+Regression (in `operator/`, 12/4):
+
+| Check | Result |
+|---|---|
+| `make test` | Pass (controller 86.5 %, scheduling 100 %, simulation 98.7 %, telemetry 91.6 %, mock exporter 67.9 %, scheduling-sim 89.4 %) |
+| `go test -race -count=1 ./internal/... ./cmd/...` | Pass |
+| `go run ./cmd/scheduling-sim` on 16 fixtures | 16 PASS |
+| `make lint` | Fails on 68 reported issues, all pre-existing |
+| Full lint list, no per-linter cap | 103 at the end of Week 7 (`7834ce1`), 92 now. No new issue: 9 `errcheck` in the mock exporter were removed; the rest differ only in repeat counts of existing test strings |
+| `make test-e2e` (kind) | **Not run**: Docker was not running. Week 8 changed no file under `internal/controller`, `api`, `config`, `deploy` or `cmd/main.go` |
+
+Findings:
+
+| # | Finding | Action |
+|---|---|---|
+| 1 | Week 7 failure table points to a "Week 8 Day 4 reservation design" | Pointer corrected to Day 5 |
+| 2 | `MemoryRequestMiB` accepts fractions (0.5); comparison is exact, so this is safe. The Unit rule (round requests up to whole MiB) applies at the Week 10 API | Recorded |
+| 3 | The mock exporter's two new series have not been scraped in kind yet | Kept for the Week 9 read-only demo |
+| 4 | `make lint` still fails on pre-existing issues | Unchanged; needs a decision on cleanup timing |
+
+Carried over: same GPU UUID on two Nodes (Week 9 identity mapping),
+busy-cluster flapping (Week 9 smoothing or Week 10 current placement),
+reservation implementation (open question 1 above), real-GPU check of
+the MiB unit (Week 9).

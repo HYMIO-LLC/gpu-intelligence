@@ -623,7 +623,7 @@ details made the test fail for `hotspot-rack`, `single-node` and
 | Hot rack, GPUs just under the limit | Still eligible, ranked mid-table | rank and score in the report | `hotspot-rack` | Bias review (Day 5) |
 | Invalid request (misconfigured limits) | Error, not `Found=false` | error from `Run` / CLI exit 2 | `TestRunInvalidRequest` | — |
 | Engine and explanation disagree | Error instead of a report | error from `Run` / CLI exit 2 | `TestRunRejectsInconsistentEngine` | — |
-| Two decisions pick the same GPU | Not detected | none | none | Week 8 Day 4 reservation design |
+| Two decisions pick the same GPU | Not detected | none | none | Week 8 Day 5 reservation design |
 | Stale memory reading | Ignored | none | `conflicting-samples` (`GPU-3b`) | Week 8 capacity model |
 
 ### Tests

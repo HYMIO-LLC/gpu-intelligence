@@ -1,6 +1,6 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/3 (Week 8 Day 4). Describes what is implemented
+Status as of 12/4 (Week 8 Day 5). Describes what is implemented
 (v0.2) and where later weeks plug in.
 
 Related documents:
@@ -137,7 +137,7 @@ implementations are still checked.
 |---|---|---|
 | 8 | v0.2 scoring, tie-break key, tolerance, `Rank` (done, Day 1) | `scheduling`, `simulation` |
 | 8 | Capacity model: free / used / reserved / requested memory (MiB), unknown capacity fails closed (designed Day 2, telemetry and mock exporter Day 3, Filter check Day 4; see `week8/capacity-model.md`) | `telemetry` model, new Filter check, fixtures |
-| 8 | Reservation and double-allocation design (document only) | design |
+| 8 | Reservation and double-allocation design (document only; proposed Day 5, see `week8/capacity-model.md`) | design |
 | 9 | Node snapshot adapter: Node/GPU identity mapping (decides shared UUID policy), read-only Node list, Candidates at a fixed `now`; consider smoothed readings | new adapter package, RBAC review |
 | 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
 | 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
@@ -149,7 +149,7 @@ implementations are still checked.
 |---|---|
 | Same GPU UUID on two Nodes treated as two GPUs | Week 9 identity mapping |
 | Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 smoothing or Week 10 current placement |
-| No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Week 8 Day 5 design |
+| No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Designed Week 8 Day 5 (claims, leader-serialized ledger); implementation proposed with the Week 10 decision API |
 | Whitespace-only identity accepted | Review |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |
 | System diagrams in `docs/architecture` predate this subsystem | Update needs a LaTeX toolchain (not installed locally) |
