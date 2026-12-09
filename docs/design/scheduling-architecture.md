@@ -1,7 +1,8 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/7 (Week 9 Day 1). Describes what is implemented
-(v0.2 plus the Week 9 identity rule) and where later weeks plug in.
+Status as of 12/8 (Week 9 Day 2). Describes what is implemented
+(v0.2, the Week 9 identity rule and the Node snapshot adapter) and
+where later weeks plug in.
 
 Related documents:
 
@@ -25,10 +26,15 @@ reserves GPUs or modifies Kubernetes objects.
 
 ```
                  ┌────────────────────────────────────────────┐
- Week 9/10       │ Controller / decision API        (planned) │
- (planned)       │ Node snapshot adapter            (planned) │
+ Week 9/10       │ Decision command / API           (planned) │
+ (planned)       │ lists Nodes, builds Request                │
                  └───────────────┬────────────────────────────┘
-                                 │ []Candidate, Request, now
+                                 │ []corev1.Node
+                 ┌───────────────▼────────────────────────────┐
+ Week 9          │ internal/snapshot                          │
+                 │  Node rules, FetchNode per Node, TakenAt   │
+                 └───────────────┬────────────────────────────┘
+                                 │ []Candidate, Request, now = TakenAt
  ┌───────────────────────┐       │       ┌───────────────────────────┐
  │ cmd/scheduling-sim    │       │       │ internal/simulation        │
  │ CLI: text/json/log    │──────►│◄──────│ Fixture → Candidates       │
@@ -50,7 +56,8 @@ reserves GPUs or modifies Kubernetes objects.
 
 Dependency rule: arrows point down only. `scheduling` imports
 `telemetry` only; `simulation` imports `scheduling` and `telemetry`;
-nothing here imports controller-runtime or the Kubernetes client.
+`snapshot` imports `scheduling`, `telemetry` and the `corev1` types.
+Nothing here imports controller-runtime or the Kubernetes client.
 This keeps the decision logic testable without a cluster.
 
 | Package | Responsibility | Must not |
@@ -58,6 +65,7 @@ This keeps the decision logic testable without a cluster.
 | `internal/telemetry` | GPU sample model, structural validation, Prometheus query client | Decide health or placement |
 | `internal/scheduling` | Request validation, fail-closed filtering, scoring, ranking, deterministic selection | Do IO, keep state, read the clock, touch Kubernetes |
 | `internal/simulation` | Load fixtures, run the engine, explain decisions, check expectations, decision log fields | Be imported by the manager; invent capacity numbers |
+| `internal/snapshot` | Decide which listed Nodes can receive workloads, fetch their telemetry, return candidates and the time to evaluate them at | List or modify Kubernetes objects; filter or repair samples; return a partial snapshot after `ctx` ends |
 | `cmd/scheduling-sim` | CLI around `simulation` | Contact Kubernetes or Prometheus; ship in the manager image |
 
 ## Decision Pipeline
@@ -132,6 +140,7 @@ implementations are still checked.
 | Order and conflicts | `permutation_test.go` | Report-level order independence, 40,320 exhaustive orders |
 | Bias and stability | `analysis_test.go` | Fairness and flapping with and without key, tolerance sweep; numbers pinned in a golden file |
 | CLI | `cmd/scheduling-sim` | Exit codes and output formats |
+| Snapshot | `snapshot/*_test.go` | Node rules, fail-closed fetches, order independence, clock read after fetches; real Prometheus client against a test server through to `Select` |
 
 ## Roadmap Integration
 
@@ -141,7 +150,7 @@ implementations are still checked.
 | 8 | Capacity model: free / used / reserved / requested memory (MiB), unknown capacity fails closed (designed Day 2, telemetry and mock exporter Day 3, Filter check Day 4; see `week8/capacity-model.md`) | `telemetry` model, new Filter check, fixtures |
 | 8 | Reservation and double-allocation design (document only; proposed Day 5, see `week8/capacity-model.md`) | design |
 | 9 | Node/GPU identity mapping: a UUID on several Nodes is rejected (done, Day 1) | `scheduling`, fixtures |
-| 9 | Node snapshot adapter: read-only Node list, Candidates at a fixed `now`; consider smoothed readings | new adapter package, RBAC review |
+| 9 | Node snapshot adapter: read-only Node list, Candidates at a fixed `now` (done, Day 2; no RBAC change); smoothing decided Day 5 | `snapshot` |
 | 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
 | 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |
@@ -150,7 +159,8 @@ implementations are still checked.
 
 | Gap | Owner |
 |---|---|
-| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 smoothing or Week 10 current placement |
+| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 Day 5 smoothing decision or Week 10 current placement |
+| A snapshot costs 5 Prometheus queries per GPU Node, fetched one Node at a time | One query per metric for all Nodes if the Day 3–4 demo shows it matters |
 | No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Designed Week 8 Day 5 (claims, leader-serialized ledger); implementation proposed with the Week 10 decision API |
 | The real dcgm-exporter has no `node` label; the identity mapping needs a relabel rule | Week 9 Day 4 kind demo, then a real GPU Node |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |

@@ -152,3 +152,124 @@ bin/golangci-lint run ./internal/scheduling/... ./internal/simulation/... ./cmd/
 | Race detector | Clean |
 | Fixtures | 16 PASS |
 | Lint on changed packages | 0 issues |
+
+## Day 2 — Node Snapshot Adapter
+
+Goal: turn a Kubernetes Node list and GPU telemetry into
+`[]scheduling.Candidate` observed at one instant, without writing to
+the cluster. This is the input side of the Day 3 read-only decision
+command.
+
+### Package
+
+New package `internal/snapshot`:
+
+| Item | Content |
+|---|---|
+| `Builder{Telemetry, Now}` | `Telemetry` is the existing `telemetry.Client`; `Now` nil means the wall clock |
+| `Build(ctx, []corev1.Node) (Snapshot, error)` | One call, one snapshot |
+| `Snapshot` | `TakenAt`, `Candidates` (sorted by Node, UUID), `Nodes` (one `NodeStatus` per input Node, sorted by name) |
+| `NodeStatus` | Name, `NodeState`, number of GPUs taken, message |
+| `StateCounts()` | Nodes per state, for the Day 3 log line |
+
+Dependency rule: `snapshot` imports `scheduling`, `telemetry` and
+`k8s.io/api/core/v1` types. It does not import controller-runtime and
+does not list Nodes itself: the caller lists them with the manager's
+existing read-only permissions (get, list, watch on Nodes). No RBAC
+change.
+
+### Node Rules
+
+| Node | State | Telemetry fetched |
+|---|---|---|
+| Ready, not cordoned, not deleting, at least one sample | `Included` | Yes |
+| Being deleted (`deletionTimestamp` set) | `Terminating` | No |
+| Cordoned (`spec.unschedulable`) | `Unschedulable` | No |
+| Ready condition `False`, `Unknown` or missing | `NotReady` | No |
+| Fetch failed (timeout, HTTP error, invalid sample) | `TelemetryFailed` | Yes, all samples dropped |
+| Fetch returned a sample labelled with another Node | `TelemetryFailed` | Yes, all samples dropped |
+| Fetch succeeded with no samples (CPU Node, no exporter) | `NoGPUTelemetry` | Yes |
+
+The first matching rule wins in the order Terminating, Unschedulable,
+NotReady. Taints are not evaluated: GPU Nodes are commonly tainted
+(`nvidia.com/gpu:NoSchedule`) and whether that blocks a workload
+depends on its tolerations, which belong to the Week 10 request.
+
+A missing Ready condition counts as not ready. A Node that cannot
+receive workloads contributes no candidates even when its GPUs look
+idle, which keeps cordoned Nodes from winning.
+
+### Fail-Closed Rules
+
+| Situation | Behaviour |
+|---|---|
+| One Node's fetch fails | That Node's GPUs are absent; others are kept. No error |
+| Every fetch fails | Empty candidate list; the engine returns `Found=false`, not an error |
+| Series labelled with a Node outside the list | Never fetched, so never a candidate |
+| Same UUID under two listed Nodes | Both samples kept; Filter rejects both (`ConflictingGPUNode`, Day 1) |
+| Stale, invalid or future samples | Kept; Filter rejects them with a reason, so the decision explains them |
+| `ctx` ends during the fetches | Error, no snapshot; a partial snapshot is never returned |
+| No client, empty or padded Node name, Node listed twice | Error before any fetch |
+
+The adapter filters Nodes, not samples. Sample checks stay in one
+place (`scheduling.Filter`), so a decision built from a snapshot
+explains every rejected GPU the same way as a fixture does.
+
+### Time
+
+`TakenAt` is read once, after the last fetch returns, and is meant to
+be passed as `now` to `Select`. This follows the GPUHealthPolicy
+controller: Prometheus instant-query timestamps can be later than the
+start of the fetches, and reading the clock first would turn fresh
+samples into `FutureTelemetry`.
+
+Readings inside one snapshot can be up to one fetch duration apart.
+Each reading is still checked on its own against `MaxTelemetryAge`.
+
+### Fetch Cost
+
+Nodes are fetched one at a time in name order. Each `FetchNode`
+issues 5 instant queries and is bounded by the client's 5 s budget,
+so a snapshot of N GPU Nodes costs 5N queries and, when Prometheus is
+down, up to 5N seconds unless the caller's `ctx` is shorter. Every
+query returns the series of all Nodes and the client keeps one Node's
+series, so the query count, not the data, grows with N.
+
+Accepted for the read-only demo. A single fetch for all Nodes (one
+query per metric) is the planned fix if Day 3 or Day 4 shows the cost
+matters; it would change `telemetry.Client`, so it is not done here.
+
+### Smoothing
+
+Not added. The busy-cluster flapping finding (11.6 % after one scrape)
+comes from score noise between scrapes; smoothing (for example
+`avg_over_time` over 1–2 minutes) would change the PromQL in the
+telemetry client, not the snapshot. The decision is part of Day 5.
+
+### Tests
+
+| Test | Proves |
+|---|---|
+| `TestBuildNodeStates` | Every Node rule above, including missing and Unknown Ready, cordoned before not ready, taints ignored, foreign sample, and which Nodes are fetched |
+| `TestBuildMixedClusterSortedAndOrderIndependent` | Five Nodes in two input orders: same candidates, Node order, states and counts; fetches in name order; input not modified |
+| `TestBuildInvalidInput` | Missing client, empty, padded and repeated Node names fail before any fetch |
+| `TestBuildContextCanceled` | Canceled context returns an error, not a partial snapshot |
+| `TestBuildReadsClockAfterFetches` | `TakenAt` is read after the last fetch |
+| `TestBuildWithPrometheusClientAndEngine` | Real `PrometheusClient` against a test server: a control-plane Node without GPUs, a cordoned Node with an idle GPU, a series for a Node outside the list, a UUID on two Nodes, then `Select` with a memory request: expected winner and rejections |
+| `TestBuildPrometheusUnavailable` | HTTP 503 gives `TelemetryFailed` and `Found=false` without an error |
+
+### Verification (in `operator/`)
+
+```sh
+go test -race -cover ./internal/snapshot/...
+bin/golangci-lint run ./internal/snapshot/...
+make test
+```
+
+| Check | Result |
+|---|---|
+| `internal/snapshot` | Pass, 100 % statements |
+| Race detector | Clean |
+| Lint on the new package | 0 issues |
+| `make test` | Pass |
+| Full lint list, no per-linter cap | 92, same as the end of Week 8; none in Week 9 code (`make lint` still fails on the pre-existing issues) |
