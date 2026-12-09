@@ -8,9 +8,9 @@ No-selection cause: LimitsExceeded
 Eligible (0):
 
 Rejected (3):
-  NODE         GPU    REASON              DETAIL
-  full-node-1  GPU-0  InsufficientMemory  free memory 24064 MiB below request 40960 MiB (total 24576 MiB)
-  full-node-1  GPU-1  InsufficientMemory  free memory 36352 MiB below request 40960 MiB (total 81920 MiB)
-  full-node-2  GPU-0  InsufficientMemory  free memory 40959 MiB below request 40960 MiB
+  NODE         GPU          REASON              DETAIL
+  full-node-1  GPU-full1-0  InsufficientMemory  free memory 24064 MiB below request 40960 MiB (total 24576 MiB)
+  full-node-1  GPU-full1-1  InsufficientMemory  free memory 36352 MiB below request 40960 MiB (total 81920 MiB)
+  full-node-2  GPU-full2-0  InsufficientMemory  free memory 40959 MiB below request 40960 MiB
 
 Expectations: PASS

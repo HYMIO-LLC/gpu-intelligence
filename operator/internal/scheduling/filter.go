@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
@@ -32,6 +33,7 @@ const MaxMemoryRequestMiB = 1 << 20
 const (
 	ReasonInvalidIdentity       = "InvalidIdentity"
 	ReasonDuplicateGPU          = "DuplicateGPU"
+	ReasonConflictingGPUNode    = "ConflictingGPUNode"
 	ReasonMissingTelemetry      = "MissingTelemetry"
 	ReasonInvalidTelemetry      = "InvalidTelemetry"
 	ReasonFutureTelemetry       = "FutureTelemetry"
@@ -134,32 +136,38 @@ type FilterResult struct {
 // It fails closed: missing, invalid, stale or future-dated telemetry
 // is rejected, never treated as healthy or idle. Checks run in order:
 //
-//  1. Identity: NodeName and GPUUUID are non-empty.
+//  1. Identity: NodeName and GPUUUID are non-empty and have no
+//     leading or trailing whitespace. Padded names are rejected, not
+//     trimmed, because a trimmed name may refer to another object.
 //  2. Uniqueness: every copy of a duplicated (NodeName, GPUUUID)
 //     is rejected, because conflicting snapshots cannot be trusted.
-//     Identical copies are rejected too. The same GPUUUID on two
-//     different Nodes counts as two GPUs (to be revisited with the
-//     Node/GPU identity mapping in Week 9).
-//  3. Required readings: temperature and utilization are present.
-//  4. Validity: telemetry.Sample.Validate passes (finite values,
+//     Identical copies are rejected too.
+//  3. One Node per GPU: a GPU UUID identifies one physical GPU, so a
+//     UUID reported by two or more different Nodes is rejected on
+//     every one of them (ConflictingGPUNode). Telemetry cannot tell
+//     which Node really holds the GPU. UUIDs are compared exactly.
+//     Copies already rejected by step 2 keep DuplicateGPU.
+//  4. Required readings: temperature and utilization are present.
+//  5. Validity: telemetry.Sample.Validate passes (finite values,
 //     physical ranges, non-zero timestamps).
-//  5. Freshness: each required reading has 0 <= now-ObservedAt
+//  6. Freshness: each required reading has 0 <= now-ObservedAt
 //     <= MaxTelemetryAge.
-//  6. Limits: temperature <= MaxTemperatureCelsius and utilization
+//  7. Limits: temperature <= MaxTemperatureCelsius and utilization
 //     <= MaxUtilizationPercent. Values equal to a limit pass.
 //
 // Only when MemoryRequestMiB > 0, the free memory reading decides
 // admission:
 //
-//  7. Present, else UnknownMemoryCapacity. Unknown capacity is never
+//  8. Present, else UnknownMemoryCapacity. Unknown capacity is never
 //     treated as enough.
-//  8. Not future-dated (FutureTelemetry).
-//  9. Not older than MaxTelemetryAge (StaleTelemetry).
-//  10. MemoryFreeMiB >= MemoryRequestMiB, else InsufficientMemory.
+//  9. Not future-dated (FutureTelemetry).
+//  10. Not older than MaxTelemetryAge (StaleTelemetry).
+//  11. MemoryFreeMiB >= MemoryRequestMiB, else InsufficientMemory.
 //     Equality passes; values are compared exactly.
 //
-// Memory readings are otherwise optional: when present they must pass
-// step 4. MemoryUsedMiB and MemoryReservedMiB never decide eligibility,
+// Steps 2 and 3 count only candidates that pass step 1. Memory
+// readings are otherwise optional: when present they must pass
+// step 5. MemoryUsedMiB and MemoryReservedMiB never decide eligibility,
 // so a stale used reading is ignored, and used memory is never
 // interpreted as free capacity. An invalid request returns an error;
 // an empty candidate list returns an empty result. The input slice is
@@ -173,16 +181,11 @@ func Filter(
 		return FilterResult{}, err
 	}
 
-	type gpuKey struct{ node, gpu string }
-	counts := make(map[gpuKey]int, len(candidates))
-	for _, c := range candidates {
-		counts[gpuKey{c.Sample.NodeName, c.Sample.GPUUUID}]++
-	}
+	ids := countIdentities(candidates)
 
 	var result FilterResult
 	for _, c := range candidates {
-		duplicate := counts[gpuKey{c.Sample.NodeName, c.Sample.GPUUUID}] > 1
-		reason := rejectReason(c.Sample, duplicate, request, now)
+		reason := rejectReason(c.Sample, ids.conflict(c.Sample), request, now)
 
 		if reason != "" {
 			result.Rejections = append(result.Rejections, Rejection{
@@ -207,19 +210,70 @@ func Filter(
 	return result, nil
 }
 
+// identityCounts records how often each GPU identity occurs.
+type identityCounts struct {
+	copies map[gpuIdentity]int
+	nodes  map[string]map[string]struct{}
+}
+
+type gpuIdentity struct{ node, gpu string }
+
+// countIdentities counts copies per (NodeName, GPUUUID) and distinct
+// Nodes per GPUUUID, skipping candidates with an invalid identity.
+func countIdentities(candidates []Candidate) identityCounts {
+	ids := identityCounts{
+		copies: make(map[gpuIdentity]int, len(candidates)),
+		nodes:  make(map[string]map[string]struct{}, len(candidates)),
+	}
+	for _, c := range candidates {
+		s := c.Sample
+		if !validIdentity(s) {
+			continue
+		}
+		ids.copies[gpuIdentity{s.NodeName, s.GPUUUID}]++
+		if ids.nodes[s.GPUUUID] == nil {
+			ids.nodes[s.GPUUUID] = map[string]struct{}{}
+		}
+		ids.nodes[s.GPUUUID][s.NodeName] = struct{}{}
+	}
+	return ids
+}
+
+// conflict returns the identity reason for s (Filter steps 2 and 3),
+// or "" when s is the only sample for its GPU.
+func (ids identityCounts) conflict(s telemetry.Sample) string {
+	if ids.copies[gpuIdentity{s.NodeName, s.GPUUUID}] > 1 {
+		return ReasonDuplicateGPU
+	}
+	if len(ids.nodes[s.GPUUUID]) > 1 {
+		return ReasonConflictingGPUNode
+	}
+	return ""
+}
+
+// validIdentity applies Filter step 1.
+func validIdentity(s telemetry.Sample) bool {
+	return validName(s.NodeName) && validName(s.GPUUUID)
+}
+
+func validName(name string) bool {
+	return name != "" && strings.TrimSpace(name) == name
+}
+
 // rejectReason returns the first failed check, or "" when eligible.
+// conflict is the identity reason from identityCounts.conflict.
 func rejectReason(
 	s telemetry.Sample,
-	duplicate bool,
+	conflict string,
 	request Request,
 	now time.Time,
 ) string {
-	if s.NodeName == "" || s.GPUUUID == "" {
+	if !validIdentity(s) {
 		return ReasonInvalidIdentity
 	}
 
-	if duplicate {
-		return ReasonDuplicateGPU
+	if conflict != "" {
+		return conflict
 	}
 
 	if s.TemperatureCelsius == nil || s.UtilizationPercent == nil {
@@ -257,7 +311,7 @@ func rejectReason(
 	return ""
 }
 
-// memoryRejectReason applies Filter steps 7–10 to the free memory
+// memoryRejectReason applies Filter steps 8–11 to the free memory
 // reading. ClaimedMiB is 0 in v0.2, so available memory is the free
 // reading itself.
 func memoryRejectReason(

@@ -10,30 +10,30 @@ Bias and stability analysis, scheduling v0.2 (seed 20261127, request 80 °C / 90
   exact tie for the top score: 127 (6.3%)
   win share by Node (expected about 25% each):
              no key                 key per workload
-    node-a   all 27.5%  ties 55.1%   all 26.1%  ties 33.1%
-    node-b   all 25.4%  ties 26.0%   all 25.2%  ties 22.0%
-    node-c   all 24.1%  ties 11.0%   all 24.6%  ties 19.7%
-    node-d   all 23.0%  ties 7.9%    all 24.1%  ties 25.2%
+    node-a   all 27.5%  ties 55.1%   all 26.2%  ties 34.6%
+    node-b   all 25.4%  ties 26.0%   all 25.1%  ties 21.3%
+    node-c   all 24.1%  ties 11.0%   all 24.7%  ties 21.3%
+    node-d   all 23.0%  ties 7.9%    all 23.9%  ties 22.8%
   winner changes after one scrape of noise (util ±2, temp ±1), v0.1 GPU 8.4%:
     no key                   GPU 11.6%  Node 8.9%   mean score below best
-    key, tolerance 0         GPU 11.5%  Node 8.5%   0.000
-    key, tolerance 1         GPU 9.8%   Node 6.8%   0.050
-    key, tolerance 2         GPU 9.6%   Node 6.2%   0.153
-    key, tolerance 3         GPU 9.1%   Node 6.5%   0.401
+    key, tolerance 0         GPU 11.8%  Node 8.8%   0.000
+    key, tolerance 1         GPU 10.2%  Node 7.4%   0.054
+    key, tolerance 2         GPU 10.2%  Node 6.9%   0.156
+    key, tolerance 3         GPU 9.6%   Node 6.1%   0.412
 
 3. Random clusters, idle: 0 %, integer 35-40 °C
   2000 clusters, 4 identical Nodes, 2-8 GPUs each; 2000 with a winner
   exact tie for the top score: 2000 (100.0%)
   win share by Node (expected about 25% each):
              no key                 key per workload
-    node-a   all 100.0% ties 100.0%  all 22.1%  ties 22.1%
-    node-b   all 0.0%   ties 0.0%    all 25.4%  ties 25.4%
-    node-c   all 0.0%   ties 0.0%    all 26.8%  ties 26.8%
-    node-d   all 0.0%   ties 0.0%    all 25.7%  ties 25.7%
+    node-a   all 100.0% ties 100.0%  all 23.4%  ties 23.4%
+    node-b   all 0.0%   ties 0.0%    all 29.2%  ties 29.2%
+    node-c   all 0.0%   ties 0.0%    all 23.4%  ties 23.4%
+    node-d   all 0.0%   ties 0.0%    all 24.0%  ties 24.0%
   winner changes after one scrape of noise (util ±2, temp ±1), v0.1 GPU 65.5%:
     no key                   GPU 38.0%  Node 3.5%   mean score below best
-    key, tolerance 0         GPU 40.6%  Node 3.5%   0.000
-    key, tolerance 1         GPU 19.8%  Node 0.7%   0.000
+    key, tolerance 0         GPU 39.7%  Node 3.3%   0.000
+    key, tolerance 1         GPU 19.4%  Node 0.5%   0.000
     key, tolerance 2         GPU 0.0%   Node 0.0%   0.000
     key, tolerance 3         GPU 0.0%   Node 0.0%   0.000
 

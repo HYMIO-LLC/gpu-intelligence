@@ -37,8 +37,8 @@ const (
 	// CauseNoCandidates means there were no samples at all.
 	CauseNoCandidates = "NoCandidates"
 	// CauseTelemetryUnavailable means every rejection is a data problem:
-	// identity, duplicate, missing, invalid, future or stale telemetry,
-	// or unknown memory capacity.
+	// identity, duplicate, a GPU UUID on several Nodes, missing,
+	// invalid, future or stale telemetry, or unknown memory capacity.
 	CauseTelemetryUnavailable = "TelemetryUnavailable"
 	// CauseLimitsExceeded means every candidate had trustworthy data but
 	// exceeded the temperature or utilization limit or had less free
@@ -284,22 +284,47 @@ func explainRejections(
 ) []RejectedGPU {
 	type gpuKey struct{ node, gpu string }
 	samples := map[gpuKey][]telemetry.Sample{}
+	nodes := map[string]map[string]struct{}{}
 	for _, c := range candidates {
 		k := gpuKey{c.Sample.NodeName, c.Sample.GPUUUID}
 		samples[k] = append(samples[k], c.Sample)
+		if identityDetail(c.Sample) != "" {
+			continue // Filter does not count invalid identities
+		}
+		if nodes[k.gpu] == nil {
+			nodes[k.gpu] = map[string]struct{}{}
+		}
+		nodes[k.gpu][k.node] = struct{}{}
 	}
 
 	out := make([]RejectedGPU, 0, len(rejections))
 	for _, rej := range rejections {
 		group := samples[gpuKey{rej.NodeName, rej.GPUUUID}]
+		detail := rejectionDetail(group[0], rej.Reason, len(group), req, now)
+		if rej.Reason == scheduling.ReasonConflictingGPUNode {
+			detail = conflictDetail(nodes[rej.GPUUUID], rej.NodeName)
+		}
 		out = append(out, RejectedGPU{
 			NodeName: rej.NodeName,
 			GPUUUID:  rej.GPUUUID,
 			Reason:   rej.Reason,
-			Detail:   rejectionDetail(group[0], rej.Reason, len(group), req, now),
+			Detail:   detail,
 		})
 	}
 	return out
+}
+
+// conflictDetail names the other Nodes that report the same GPU UUID
+// with a valid identity, sorted.
+func conflictDetail(nodes map[string]struct{}, self string) string {
+	var others []string
+	for n := range nodes {
+		if n != self {
+			others = append(others, n)
+		}
+	}
+	slices.Sort(others)
+	return "GPU UUID also reported by " + strings.Join(others, ", ")
 }
 
 // rejectionDetail describes the values behind a Filter reason.
@@ -313,14 +338,7 @@ func rejectionDetail(
 ) string {
 	switch reason {
 	case scheduling.ReasonInvalidIdentity:
-		var missing []string
-		if s.NodeName == "" {
-			missing = append(missing, "Node name")
-		}
-		if s.GPUUUID == "" {
-			missing = append(missing, "GPU UUID")
-		}
-		return "empty " + strings.Join(missing, " and ")
+		return identityDetail(s)
 
 	case scheduling.ReasonDuplicateGPU:
 		return fmt.Sprintf("%d samples reported for the same Node and GPU UUID", copies)
@@ -389,6 +407,31 @@ func rejectionDetail(
 		return detail
 	}
 	return ""
+}
+
+// identityDetail explains an InvalidIdentity rejection.
+func identityDetail(s telemetry.Sample) string {
+	var empty, padded []string
+	for _, field := range []struct{ name, value string }{
+		{"Node name", s.NodeName},
+		{"GPU UUID", s.GPUUUID},
+	} {
+		switch strings.TrimSpace(field.value) {
+		case "":
+			empty = append(empty, field.name)
+		case field.value:
+		default:
+			padded = append(padded, field.name)
+		}
+	}
+	var parts []string
+	if len(empty) > 0 {
+		parts = append(parts, "empty "+strings.Join(empty, " and "))
+	}
+	if len(padded) > 0 {
+		parts = append(parts, "leading or trailing whitespace in "+strings.Join(padded, " and "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // check compares the report with the fixture's expectations.

@@ -66,7 +66,7 @@ func randomCluster(rng *rand.Rand, draw readingFunc) []scheduling.Candidate {
 	for _, node := range analysisNodes {
 		for i := range 2 + rng.IntN(7) {
 			temp, util := draw(rng)
-			cs = append(cs, analysisCandidate(node, fmt.Sprintf("GPU-%d", i), temp, util))
+			cs = append(cs, analysisCandidate(node, fmt.Sprintf("GPU-%s-%d", node, i), temp, util))
 		}
 	}
 	return cs

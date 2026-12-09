@@ -7,33 +7,33 @@
     {
       "name": "tol-node-a",
       "gpus": [
-        {"uuid": "GPU-0", "note": "best score", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 86.0}}
+        {"uuid": "GPU-tola-0", "note": "best score", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 86.0}}
       ]
     },
     {
       "name": "tol-node-b",
       "gpus": [
-        {"uuid": "GPU-0", "note": "0.7 below the best", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 21, "age": "15s"}, "expect": {"score": 85.3}}
+        {"uuid": "GPU-tolb-0", "note": "0.7 below the best", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 21, "age": "15s"}, "expect": {"score": 85.3}}
       ]
     },
     {
       "name": "tol-node-c",
       "gpus": [
-        {"uuid": "GPU-0", "note": "1.4 below the best", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 22, "age": "15s"}, "expect": {"score": 84.6}}
+        {"uuid": "GPU-tolc-0", "note": "1.4 below the best", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 22, "age": "15s"}, "expect": {"score": 84.6}}
       ]
     },
     {
       "name": "tol-node-d",
       "gpus": [
-        {"uuid": "GPU-0", "note": "2.1 below the best: just outside a tolerance of 2", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 23, "age": "15s"}, "expect": {"score": 83.9}}
+        {"uuid": "GPU-told-0", "note": "2.1 below the best: just outside a tolerance of 2", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 23, "age": "15s"}, "expect": {"score": 83.9}}
       ]
     },
     {
       "name": "tol-node-e",
       "gpus": [
-        {"uuid": "GPU-0", "note": "inside the band, far below the top group", "temperatureCelsius": {"value": 62, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "expect": {"score": 69.0}}
+        {"uuid": "GPU-tole-0", "note": "inside the band, far below the top group", "temperatureCelsius": {"value": 62, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "expect": {"score": 69.0}}
       ]
     }
   ],
-  "expect": {"found": true, "selectedNode": "tol-node-c", "selectedGPU": "GPU-0", "score": 84.6}
+  "expect": {"found": true, "selectedNode": "tol-node-c", "selectedGPU": "GPU-tolc-0", "score": 84.6}
 }

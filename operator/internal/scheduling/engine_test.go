@@ -37,23 +37,23 @@ func TestSelect(t *testing.T) {
 			name: "least utilized wins",
 			candidates: []Candidate{
 				gpu(nodeA, gpu1, 60, 80),
-				gpu(nodeB, gpu1, 60, 10),
-				gpu("node-c", gpu1, 60, 40),
+				gpu(nodeB, gpuB1, 60, 10),
+				gpu("node-c", gpuC1, 60, 40),
 			},
 			wantFound: true,
 			wantNode:  nodeB,
-			wantGPU:   gpu1,
+			wantGPU:   gpuB1,
 			wantScore: 0.7*90 + 0.3*100,
 		},
 		{
 			name: "cooler wins at equal utilization",
 			candidates: []Candidate{
 				gpu(nodeA, gpu1, 70, 30),
-				gpu(nodeB, gpu1, 40, 30),
+				gpu(nodeB, gpuB1, 40, 30),
 			},
 			wantFound: true,
 			wantNode:  nodeB,
-			wantGPU:   gpu1,
+			wantGPU:   gpuB1,
 			wantScore: 0.7*70 + 0.3*100,
 		},
 		{
@@ -73,7 +73,7 @@ func TestSelect(t *testing.T) {
 		{
 			name: "exact tie breaks by node name",
 			candidates: []Candidate{
-				gpu(nodeB, gpu1, 60, 50),
+				gpu(nodeB, gpuB1, 60, 50),
 				gpu(nodeA, "GPU-9", 60, 50),
 			},
 			wantFound: true,
@@ -96,11 +96,11 @@ func TestSelect(t *testing.T) {
 			name: "near tie is decided by score, not name",
 			candidates: []Candidate{
 				gpu(nodeA, gpu1, 60, 50),
-				gpu("node-z", gpu1, 60, 49.999999),
+				gpu("node-z", "GPU-z1", 60, 49.999999),
 			},
 			wantFound: true,
 			wantNode:  "node-z",
-			wantGPU:   gpu1,
+			wantGPU:   "GPU-z1",
 			wantScore: Score(60, 49.999999, 80),
 		},
 		{
@@ -112,14 +112,14 @@ func TestSelect(t *testing.T) {
 			name: "all candidates rejected",
 			candidates: []Candidate{
 				gpu(nodeA, gpu1, 95, 10),
-				gpu(nodeB, gpu1, 60, 99),
-				withTemp(gpu("node-c", gpu1, 60, 10), nil),
+				gpu(nodeB, gpuB1, 60, 99),
+				withTemp(gpu("node-c", gpuC1, 60, 10), nil),
 			},
 			wantFound: false,
 			wantRejections: []Rejection{
 				{NodeName: nodeA, GPUUUID: gpu1, Reason: ReasonTemperatureExceeded},
-				{NodeName: nodeB, GPUUUID: gpu1, Reason: ReasonUtilizationExceeded},
-				{NodeName: "node-c", GPUUUID: gpu1, Reason: ReasonMissingTelemetry},
+				{NodeName: nodeB, GPUUUID: gpuB1, Reason: ReasonUtilizationExceeded},
+				{NodeName: "node-c", GPUUUID: gpuC1, Reason: ReasonMissingTelemetry},
 			},
 		},
 	}
@@ -197,10 +197,10 @@ func TestSelectNotFoundKeepsZeroSelection(t *testing.T) {
 
 func TestSelectOrderIndependent(t *testing.T) {
 	candidates := []Candidate{
-		gpu(nodeB, gpu1, 60, 50), // ties with node-a/GPU-1
+		gpu(nodeB, gpuB1, 60, 50), // ties with node-a/GPU-1
 		gpu(nodeA, gpu1, 60, 50),
 		gpu(nodeA, "GPU-2", 95, 0), // overheated
-		gpu("node-c", gpu1, 70, 70),
+		gpu("node-c", gpuC1, 70, 70),
 		withUtil(gpu("node-c", "GPU-2", 60, 0), nil), // missing
 	}
 
@@ -236,8 +236,8 @@ func TestSelectOrderIndependent(t *testing.T) {
 func TestSelectConcurrent(t *testing.T) {
 	candidates := []Candidate{
 		gpu(nodeA, gpu1, 60, 50),
-		gpu(nodeB, gpu1, 40, 20),
-		gpu("node-c", gpu1, 95, 10),
+		gpu(nodeB, gpuB1, 40, 20),
+		gpu("node-c", gpuC1, 95, 10),
 	}
 	engine := NewEngine()
 
@@ -285,7 +285,7 @@ func TestSelectRoundingTieUsesNodeName(t *testing.T) {
 	// first, which would let node-b win without a tie-break.
 	candidates := []Candidate{
 		gpu(nodeA, gpu1, 67, 3),
-		gpu(nodeB, gpu1, 60, 18),
+		gpu(nodeB, gpuB1, 60, 18),
 	}
 
 	got, err := NewEngine().Select(candidates, validRequest(), testNow)
@@ -300,9 +300,9 @@ func TestSelectRoundingTieUsesNodeName(t *testing.T) {
 
 func TestSelectToleranceMayPickLowerScore(t *testing.T) {
 	candidates := []Candidate{
-		gpu(nodeA, gpu1, 40, 20),    // 86
-		gpu(nodeB, gpu1, 40, 22),    // 84.6
-		gpu("node-c", gpu1, 40, 23), // 83.9
+		gpu(nodeA, gpu1, 40, 20),     // 86
+		gpu(nodeB, gpuB1, 40, 22),    // 84.6
+		gpu("node-c", gpuC1, 40, 23), // 83.9
 	}
 
 	// With a tolerance, some key must pick a GPU below the best score,
@@ -329,8 +329,8 @@ func TestSelectToleranceMayPickLowerScore(t *testing.T) {
 
 func TestSelectZeroToleranceKeepsHighestScore(t *testing.T) {
 	candidates := []Candidate{
-		gpu(nodeA, gpu1, 40, 21), // 85.3
-		gpu(nodeB, gpu1, 40, 20), // 86
+		gpu(nodeA, gpu1, 40, 21),  // 85.3
+		gpu(nodeB, gpuB1, 40, 20), // 86
 	}
 	req := validRequest()
 	req.TieBreakKey = testKey

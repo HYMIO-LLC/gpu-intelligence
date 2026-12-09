@@ -1,7 +1,7 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/4 (Week 8 Day 5). Describes what is implemented
-(v0.2) and where later weeks plug in.
+Status as of 12/7 (Week 9 Day 1). Describes what is implemented
+(v0.2 plus the Week 9 identity rule) and where later weeks plug in.
 
 Related documents:
 
@@ -12,6 +12,7 @@ Related documents:
 | `docs/design/week7/simulation-fixtures.md` | Fixtures, runner, conflict policy, decision log, bias review |
 | `docs/design/week7/scheduling-v0.2-design.md` | v0.2 scoring and tie-break contract, validation results |
 | `docs/design/week8/capacity-model.md` | Week 8 log: v0.2 implementation, capacity model |
+| `docs/design/week9/node-snapshot.md` | Week 9 log: Node/GPU identity, Node snapshot |
 | `docs/architecture/*` | System diagrams (Oct). They do not yet show the scheduling subsystem |
 
 ## Purpose
@@ -64,7 +65,7 @@ This keeps the decision logic testable without a cluster.
 ```
 Request ──► Validate ──► invalid ──────────────► error (ErrInvalidRequest)
                 │
-Candidates ─────┴─► Filter (6 ordered checks, 4 more for a memory request; fail closed)
+Candidates ─────┴─► Filter (7 ordered checks, 4 more for a memory request; fail closed)
                        ├─► Rejections: one reason each, sorted
                        └─► Eligible, sorted by NodeName, GPUUUID
                                │
@@ -89,7 +90,8 @@ Candidates ─────┴─► Filter (6 ordered checks, 4 more for a memor
 These held in v0.1 and hold in v0.2:
 
 1. Fail closed: missing, invalid, stale, future-dated, duplicated or
-   badly identified telemetry is never selected.
+   badly identified telemetry is never selected. A GPU UUID reported
+   by more than one Node is badly identified (Week 9).
 2. Every candidate is either eligible or rejected exactly once, with
    exactly one reason.
 3. Same candidates, request and `now` give the same Decision, for any
@@ -123,7 +125,7 @@ implementations are still checked.
 
 | Layer | Where | Proves |
 |---|---|---|
-| Unit | `scheduling/*_test.go` | Every validation boundary, rejection reason, score formula, comfort band, ranking, hash tie-break, tolerance, 100 % statements |
+| Unit | `scheduling/*_test.go` | Every validation boundary, rejection reason (including Node/GPU identity conflicts), score formula, comfort band, ranking, hash tie-break, tolerance, 100 % statements |
 | Simulation (Go) | `scheduling/simulation_test.go` | Multi-node clusters, reference model with keys and tolerances on 500 random clusters |
 | Fixtures (data) | `simulation/testdata/fixtures` + `dataset_test.go` | 16 scenarios checked against the real engine; dataset coverage |
 | Report goldens | `simulation/testdata/reports` | Explanation output is reviewed and stable |
@@ -138,7 +140,8 @@ implementations are still checked.
 | 8 | v0.2 scoring, tie-break key, tolerance, `Rank` (done, Day 1) | `scheduling`, `simulation` |
 | 8 | Capacity model: free / used / reserved / requested memory (MiB), unknown capacity fails closed (designed Day 2, telemetry and mock exporter Day 3, Filter check Day 4; see `week8/capacity-model.md`) | `telemetry` model, new Filter check, fixtures |
 | 8 | Reservation and double-allocation design (document only; proposed Day 5, see `week8/capacity-model.md`) | design |
-| 9 | Node snapshot adapter: Node/GPU identity mapping (decides shared UUID policy), read-only Node list, Candidates at a fixed `now`; consider smoothed readings | new adapter package, RBAC review |
+| 9 | Node/GPU identity mapping: a UUID on several Nodes is rejected (done, Day 1) | `scheduling`, fixtures |
+| 9 | Node snapshot adapter: read-only Node list, Candidates at a fixed `now`; consider smoothed readings | new adapter package, RBAC review |
 | 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
 | 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |
@@ -147,9 +150,8 @@ implementations are still checked.
 
 | Gap | Owner |
 |---|---|
-| Same GPU UUID on two Nodes treated as two GPUs | Week 9 identity mapping |
 | Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 smoothing or Week 10 current placement |
 | No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Designed Week 8 Day 5 (claims, leader-serialized ledger); implementation proposed with the Week 10 decision API |
-| Whitespace-only identity accepted | Review |
+| The real dcgm-exporter has no `node` label; the identity mapping needs a relabel rule | Week 9 Day 4 kind demo, then a real GPU Node |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |
 | System diagrams in `docs/architecture` predate this subsystem | Update needs a LaTeX toolchain (not installed locally) |

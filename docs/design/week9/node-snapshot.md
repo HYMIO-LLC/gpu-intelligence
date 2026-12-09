@@ -1,0 +1,154 @@
+# Week 9 — Node/GPU Identity and Node Snapshot
+
+## Schedule
+
+| Day | Date | Work |
+|---|---|---|
+| 1 | 12/7 | Node/GPU identity mapping: a GPU UUID belongs to one Node; padded identity rejected |
+| 2 | 12/8 | Node snapshot adapter: read-only Node list and telemetry to Candidates at a fixed `now` |
+| 3 | 12/9 | Read-only decision command: Node list, Prometheus, snapshot, engine, one log line (planned) |
+| 4 | 12/10 | kind demo with the mock exporter, including the free and reserved memory series (planned) |
+| 5 | 12/11 | Smoothing decision, review and regression (planned) |
+
+## Day 1 — Node/GPU Identity Mapping
+
+Goal: decide how a telemetry sample is tied to a Kubernetes Node and a
+physical GPU, and what happens when the two disagree. This closes the
+shared-UUID question left open in Week 7 Day 3.
+
+### Identity Sources
+
+| Identity | Source | Notes |
+|---|---|---|
+| Node | Kubernetes `Node.metadata.name` | The authority. Telemetry is matched to it, never the other way round |
+| Node, in telemetry | Prometheus label `node` on every DCGM series | `FetchNode` keeps only series whose `node` equals the requested Node name. The mock exporter sets it from `spec.nodeName` (downward API) |
+| GPU | DCGM label `UUID` | Assigned by the driver, globally unique per physical GPU (`GPU-xxxxxxxx-…`) |
+| Candidate key | (Node name, GPU UUID) | Unchanged |
+
+New constraint: **within one snapshot, a GPU UUID maps to exactly one
+Node.** The candidate key stays (Node, UUID), so duplicates on one
+Node keep their Week 7 rule.
+
+The real dcgm-exporter does not add a `node` label by itself. A
+relabel rule (from the exporter Pod's Node) is needed before the
+adapter can be used outside the mock setup. This is checked in the
+Day 4 kind demo and needs confirming on a real GPU Node.
+
+### Shared UUID Policy
+
+| Case | v0.2 (Week 7) | Week 9 |
+|---|---|---|
+| Same UUID on two or more Nodes | Two independent GPUs | Every copy rejected: `ConflictingGPUNode` |
+| Same UUID twice on one Node and once on another | `DuplicateGPU` on the first Node, second Node eligible | `DuplicateGPU` on the first Node, `ConflictingGPUNode` on the second |
+| Copy with an invalid identity | `InvalidIdentity` | Unchanged, and it does not count towards a conflict |
+| UUIDs differing only in case | Two GPUs | Two GPUs (exact comparison, as DCGM reports them) |
+| Same UUID on different Nodes in two different snapshots | Not visible | Not a conflict; each snapshot is judged on its own |
+
+Why reject every copy instead of keeping one:
+
+- A physical GPU sits in one Node. Two Nodes reporting it means at
+  least one series is wrong, and telemetry cannot say which: a
+  rescheduled exporter Pod still scraped under its old Node, a static
+  `node` label (the mock exporter falls back to
+  `hymio-dev-control-plane` when `MOCK_NODE_NAME` is unset), or a
+  relabel mistake.
+- "Freshest wins" or "first Node wins" would turn a data bug into a
+  placement, the same argument as for `DuplicateGPU`.
+- Rejecting both can only lose a GPU, never place a workload on the
+  wrong Node.
+
+Why a new reason instead of `DuplicateGPU`: the operator response
+differs. `DuplicateGPU` points at a query or scrape returning the same
+series twice; `ConflictingGPUNode` points at Node labelling. The
+explanation layer names the other Nodes.
+
+A Node label that is wrong on only one Node (GPU from node-a reported
+only as node-b) is not detectable from telemetry alone. The snapshot
+only asks for Nodes in the Kubernetes Node list, so series labelled
+with a non-existent Node are ignored (Day 2).
+
+### Padded Identity
+
+The "whitespace-only identity accepted" gap is closed in the same
+check:
+
+| Identity | Before | Now |
+|---|---|---|
+| `""` | `InvalidIdentity` | `InvalidIdentity` |
+| `" "`, `"\t"` | Accepted | `InvalidIdentity` |
+| `"node-a "`, `"\nGPU-1"` | Accepted as a distinct name | `InvalidIdentity` |
+| `"node a"` (inner space) | Accepted | Accepted; Kubernetes rejects it, Filter does not validate DNS names |
+
+Padded names are rejected, not trimmed: trimming could silently map a
+sample onto another object.
+
+### Filter Contract
+
+Checks are renumbered; reasons for existing cases are unchanged.
+
+| Step | Check | Reason |
+|---|---|---|
+| 1 | Node name and UUID non-empty, no leading or trailing whitespace | `InvalidIdentity` |
+| 2 | (Node, UUID) reported once | `DuplicateGPU` |
+| 3 | UUID reported by one Node only | `ConflictingGPUNode` (new) |
+| 4–7 | Required readings, validity, freshness, limits | Unchanged |
+| 8–11 | Memory checks when `MemoryRequestMiB > 0` | Unchanged |
+
+Steps 2 and 3 count only candidates that pass step 1. The explanation
+layer classifies `ConflictingGPUNode` as a data problem
+(`TelemetryUnavailable` when it is the only kind of rejection).
+
+### Test Data Changes
+
+Eight fixtures and both random-cluster generators reused labels such
+as `GPU-0` on every Node. They were written when the key was
+(Node, UUID) only and would now be rejected. UUIDs were made unique
+per Node (`GPU-<node>-<index>`, for example `GPU-gap3-0`); values and
+expectations are unchanged.
+
+| Effect | Result |
+|---|---|
+| Scores | Unchanged in every fixture |
+| Winners without a tie-break key | Unchanged (the order is NodeName first) |
+| `keyed-tie` | The keyed hash covers the UUID: winner moves from tie-node-3 to tie-node-2, still not the lexically first Node |
+| `tolerance-lower-score` | Winner unchanged (tol-node-c, 84.6) |
+| `conflicting-samples` | The two `GPU-shared` rows are now `ConflictingGPUNode`; 6 of 17 eligible (was 8), winner unchanged |
+| Bias report, no key | Identical |
+| Bias report, keyed | Re-drawn hashes, same conclusions (table below) |
+
+| Bias figure | Week 8 | Week 9 |
+|---|---|---|
+| Idle, keyed, win share per Node | 22.1–26.8 % | 23.4–29.2 % |
+| Idle, keyed, flips at tolerance 2 | 0.0 % | 0.0 % |
+| Busy, keyed, flips at tolerance 0 / 2 | 11.5 % / 9.6 % | 11.8 % / 10.2 % |
+| Busy, no key, flips | 11.6 % | 11.6 % |
+
+The busy-cluster flapping finding still holds and stays open.
+
+### Tests
+
+| Test | Proves |
+|---|---|
+| `TestFilterGPUOnSeveralNodes` | Two and three Nodes, duplicate plus conflict, conflict before telemetry checks, case-sensitive UUIDs, invalid copies ignored, same Node not a conflict; each case also reversed |
+| `TestFilterSingleCandidate` | Whitespace-only, trailing and leading whitespace rejected; inner space accepted |
+| `TestSimulationDuplicateGPUIdentity` | Shared UUID rejected on both Nodes; the best GPU also reported elsewhere loses both copies and the tie partner wins |
+| `TestSimulationAgainstReferenceModel` | Generator adds cross-Node copies (about 1 in 20); 500 clusters agree with the reference model and at least one conflict occurs |
+| `TestRejectionDetail` | Empty and padded identity details |
+| Golden reports | `conflicting-samples` shows `GPU UUID also reported by dup-node-3` |
+
+### Verification (in `operator/`)
+
+```sh
+go test -race -cover ./internal/... ./cmd/...
+go run ./cmd/scheduling-sim internal/simulation/testdata/fixtures/*.json
+bin/golangci-lint run ./internal/scheduling/... ./internal/simulation/... ./cmd/scheduling-sim/...
+```
+
+| Check | Result |
+|---|---|
+| `internal/scheduling` | Pass, 100 % statements |
+| `internal/simulation` | Pass, 98.8 % statements |
+| `cmd/scheduling-sim` | Pass, 89.4 % statements |
+| Race detector | Clean |
+| Fixtures | 16 PASS |
+| Lint on changed packages | 0 issues |

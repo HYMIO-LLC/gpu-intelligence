@@ -5,18 +5,18 @@ Request:   max 80 °C, max 90 %, max age 2m0s
 Selected gpu-node-10/GPU-10 with score 86.000; 11 of 11 candidates eligible, 0 rejected. 3 GPUs tie at 86.000; the tie-break (NodeName, then GPUUUID) chose it.
 
 Eligible (11):
-  RANK  NODE         GPU     SCORE   TEMP °C  UTIL %  NOTE
-  1     gpu-node-10  GPU-10  86.000  40       20      selected
-  2     gpu-node-10  GPU-9   86.000  40       20      top group, not chosen
-  3     gpu-node-2   GPU-0   86.000  40       20      top group, not chosen
-  4     gpu-node-1   GPU-0   65.000  60       50
-  5     gpu-node-3   GPU-0   65.000  60       50
-  6     gpu-node-4   GPU-0   65.000  60       50
-  7     gpu-node-5   GPU-0   65.000  60       50
-  8     gpu-node-6   GPU-0   65.000  60       50
-  9     gpu-node-7   GPU-0   65.000  60       50
-  10    gpu-node-8   GPU-0   65.000  60       50
-  11    gpu-node-9   GPU-0   65.000  60       50
+  RANK  NODE         GPU         SCORE   TEMP °C  UTIL %  NOTE
+  1     gpu-node-10  GPU-10      86.000  40       20      selected
+  2     gpu-node-10  GPU-9       86.000  40       20      top group, not chosen
+  3     gpu-node-2   GPU-gpu2-0  86.000  40       20      top group, not chosen
+  4     gpu-node-1   GPU-gpu1-0  65.000  60       50
+  5     gpu-node-3   GPU-gpu3-0  65.000  60       50
+  6     gpu-node-4   GPU-gpu4-0  65.000  60       50
+  7     gpu-node-5   GPU-gpu5-0  65.000  60       50
+  8     gpu-node-6   GPU-gpu6-0  65.000  60       50
+  9     gpu-node-7   GPU-gpu7-0  65.000  60       50
+  10    gpu-node-8   GPU-gpu8-0  65.000  60       50
+  11    gpu-node-9   GPU-gpu9-0  65.000  60       50
 
 Rejected (0):
 

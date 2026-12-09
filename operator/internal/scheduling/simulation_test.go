@@ -22,9 +22,9 @@ const (
 	simNode3 = "gpu-node-3"
 	simNode4 = "gpu-node-4"
 
-	simGPU0 = "GPU-0"
-	simGPU2 = "GPU-2"
-	simGPU3 = "GPU-3"
+	// GPU UUIDs are unique across Nodes: GPU-<node>-<index>.
+	simWinnerGPU    = "GPU-3-1" // the baseline winner on gpu-node-3
+	simDuplicateGPU = "GPU-4-2" // reported twice by gpu-node-4
 )
 
 // simGPU is one entry in a simulated cluster snapshot together with
@@ -58,7 +58,7 @@ func simCandidate(
 // duplicated GPU entry (17 candidates in total).
 //
 // With validRequest() (80 °C, 90 %, 2m) at testNow, seven GPUs are
-// eligible and gpu-node-3/GPU-1 wins with 86 after a tie-break against
+// eligible and gpu-node-3/GPU-3-1 wins with 86 after a tie-break against
 // gpu-node-4/GPU-0. The most attractive raw values (idle and cool) all
 // belong to GPUs that must be rejected.
 func simulatedCluster() []simGPU {
@@ -66,30 +66,30 @@ func simulatedCluster() []simGPU {
 
 	return []simGPU{
 		// gpu-node-1: busy training node.
-		{simCandidate(simNode1, simGPU0, 72, 88, fresh), "", 0.7*12 + 0.3*40},
-		{simCandidate(simNode1, gpu1, 76, 90, fresh), "", 0.7*10 + 0.3*20}, // utilization at limit
-		{simCandidate(simNode1, simGPU2, 83, 60, fresh), ReasonTemperatureExceeded, 0},
-		{simCandidate(simNode1, simGPU3, 70, 97, fresh), ReasonUtilizationExceeded, 0},
+		{simCandidate(simNode1, "GPU-1-0", 72, 88, fresh), "", 0.7*12 + 0.3*40},
+		{simCandidate(simNode1, "GPU-1-1", 76, 90, fresh), "", 0.7*10 + 0.3*20}, // utilization at limit
+		{simCandidate(simNode1, "GPU-1-2", 83, 60, fresh), ReasonTemperatureExceeded, 0},
+		{simCandidate(simNode1, "GPU-1-3", 70, 97, fresh), ReasonUtilizationExceeded, 0},
 
 		// gpu-node-2: mixed inference node with telemetry gaps.
-		{simCandidate(simNode2, simGPU0, 55, 35, 30*time.Second), "", 0.7*65 + 0.3*100},
-		{simCandidate(simNode2, gpu1, 48, 25, 30*time.Second), "", 0.7*75 + 0.3*100},
-		{withTemp(simCandidate(simNode2, simGPU2, 30, 0, fresh), nil), ReasonMissingTelemetry, 0},
-		{simCandidate(simNode2, simGPU3, 41, 15, 5*time.Minute), ReasonStaleTelemetry, 0},
+		{simCandidate(simNode2, "GPU-2-0", 55, 35, 30*time.Second), "", 0.7*65 + 0.3*100},
+		{simCandidate(simNode2, "GPU-2-1", 48, 25, 30*time.Second), "", 0.7*75 + 0.3*100},
+		{withTemp(simCandidate(simNode2, "GPU-2-2", 30, 0, fresh), nil), ReasonMissingTelemetry, 0},
+		{simCandidate(simNode2, "GPU-2-3", 41, 15, 5*time.Minute), ReasonStaleTelemetry, 0},
 
 		// gpu-node-3: mostly idle, but the idlest GPUs have bad data.
-		{simCandidate(simNode3, simGPU0, 35, 0, 3*time.Minute), ReasonStaleTelemetry, 0},
-		{simCandidate(simNode3, gpu1, 40, 20, 10*time.Second), "", 0.7*80 + 0.3*100},
-		{simCandidate(simNode3, simGPU2, 30, 5, -30*time.Second), ReasonFutureTelemetry, 0},
-		{withUtil(simCandidate(simNode3, simGPU3, 35, 0, fresh), &telemetry.Reading{
+		{simCandidate(simNode3, "GPU-3-0", 35, 0, 3*time.Minute), ReasonStaleTelemetry, 0},
+		{simCandidate(simNode3, simWinnerGPU, 40, 20, 10*time.Second), "", 0.7*80 + 0.3*100},
+		{simCandidate(simNode3, "GPU-3-2", 30, 5, -30*time.Second), ReasonFutureTelemetry, 0},
+		{withUtil(simCandidate(simNode3, "GPU-3-3", 35, 0, fresh), &telemetry.Reading{
 			Value: math.NaN(), ObservedAt: testNow,
 		}), ReasonInvalidTelemetry, 0},
 
 		// gpu-node-4: boundary values and identity problems.
-		{simCandidate(simNode4, simGPU0, 40, 20, 2*time.Minute), "", 0.7*80 + 0.3*100}, // age at limit, ties node-3
-		{simCandidate(simNode4, gpu1, 80, 20, fresh), "", 0.7 * 80},                    // temperature at limit
-		{simCandidate(simNode4, simGPU2, 25, 0, fresh), ReasonDuplicateGPU, 0},
-		{simCandidate(simNode4, simGPU2, 25, 0, time.Minute), ReasonDuplicateGPU, 0},
+		{simCandidate(simNode4, "GPU-4-0", 40, 20, 2*time.Minute), "", 0.7*80 + 0.3*100}, // age at limit, ties node-3
+		{simCandidate(simNode4, "GPU-4-1", 80, 20, fresh), "", 0.7 * 80},                 // temperature at limit
+		{simCandidate(simNode4, simDuplicateGPU, 25, 0, fresh), ReasonDuplicateGPU, 0},
+		{simCandidate(simNode4, simDuplicateGPU, 25, 0, time.Minute), ReasonDuplicateGPU, 0},
 		{simCandidate(simNode4, "", 30, 0, fresh), ReasonInvalidIdentity, 0},
 	}
 }
@@ -145,9 +145,9 @@ func TestSimulationClusterDecision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Select() unexpected error: %v", err)
 	}
-	if !got.Found || got.SelectedNode != simNode3 || got.SelectedGPU != gpu1 ||
+	if !got.Found || got.SelectedNode != simNode3 || got.SelectedGPU != simWinnerGPU ||
 		math.Abs(got.Score-86) > 1e-9 {
-		t.Fatalf("Select() = {Found:%v %s/%s Score:%v}, want gpu-node-3/GPU-1 with 86",
+		t.Fatalf("Select() = {Found:%v %s/%s Score:%v}, want gpu-node-3/GPU-3-1 with 86",
 			got.Found, got.SelectedNode, got.SelectedGPU, got.Score)
 	}
 	if !slices.Equal(got.Rejections, wantRejections) {
@@ -172,17 +172,17 @@ func TestSimulationScenarios(t *testing.T) {
 		{
 			name:         "baseline",
 			wantNode:     simNode3,
-			wantGPU:      gpu1,
+			wantGPU:      simWinnerGPU,
 			wantScore:    86,
 			wantRejected: 10,
 		},
 		{
 			name: "winner overheats, tie partner takes over",
 			mutate: func(cs []Candidate) []Candidate {
-				return replaceGPU(cs, simCandidate(simNode3, gpu1, 85, 20, 10*time.Second))
+				return replaceGPU(cs, simCandidate(simNode3, simWinnerGPU, 85, 20, 10*time.Second))
 			},
 			wantNode:     simNode4,
-			wantGPU:      simGPU0,
+			wantGPU:      "GPU-4-0",
 			wantScore:    86,
 			wantRejected: 11,
 		},
@@ -190,7 +190,7 @@ func TestSimulationScenarios(t *testing.T) {
 			name:         "one second later the tie partner is stale",
 			evaluateAt:   testNow.Add(time.Second),
 			wantNode:     simNode3,
-			wantGPU:      gpu1,
+			wantGPU:      simWinnerGPU,
 			wantScore:    86,
 			wantRejected: 11,
 		},
@@ -198,12 +198,12 @@ func TestSimulationScenarios(t *testing.T) {
 			name: "duplicate resolved, idle GPU becomes eligible",
 			mutate: func(cs []Candidate) []Candidate {
 				i := slices.IndexFunc(cs, func(c Candidate) bool {
-					return c.Sample.NodeName == simNode4 && c.Sample.GPUUUID == simGPU2
+					return c.Sample.NodeName == simNode4 && c.Sample.GPUUUID == simDuplicateGPU
 				})
 				return slices.Delete(slices.Clone(cs), i, i+1)
 			},
 			wantNode:     simNode4,
-			wantGPU:      simGPU2,
+			wantGPU:      simDuplicateGPU,
 			wantScore:    100,
 			wantRejected: 8,
 		},
@@ -211,7 +211,7 @@ func TestSimulationScenarios(t *testing.T) {
 			name:         "stricter temperature limit moves the band",
 			request:      func(r *Request) { r.MaxTemperatureCelsius = 50 },
 			wantNode:     simNode3,
-			wantGPU:      gpu1,
+			wantGPU:      simWinnerGPU,
 			wantScore:    0.7*80 + 0.3*50,
 			wantRejected: 14, // node-1 GPU-0/1, node-2 GPU-0, node-4 GPU-1 now overheat
 		},
@@ -219,7 +219,7 @@ func TestSimulationScenarios(t *testing.T) {
 			name:         "relaxed utilization limit admits the busy GPU",
 			request:      func(r *Request) { r.MaxUtilizationPercent = 100 },
 			wantNode:     simNode3,
-			wantGPU:      gpu1,
+			wantGPU:      simWinnerGPU,
 			wantScore:    86,
 			wantRejected: 9,
 		},
@@ -294,8 +294,8 @@ func TestSimulationNoEligibleGPU(t *testing.T) {
 		{
 			name: "only GPU is duplicated",
 			candidates: []Candidate{
-				simCandidate(simNode1, simGPU0, 40, 10, 0),
-				simCandidate(simNode1, simGPU0, 40, 10, 0),
+				simCandidate(simNode1, "GPU-1-0", 40, 10, 0),
+				simCandidate(simNode1, "GPU-1-0", 40, 10, 0),
 			},
 			wantReason: ReasonDuplicateGPU,
 		},
@@ -335,9 +335,9 @@ func TestSimulationInputOrderIndependent(t *testing.T) {
 	}{
 		{"baseline", cluster},
 		{"winner overheats", replaceGPU(cluster,
-			simCandidate(simNode3, gpu1, 85, 20, 10*time.Second))},
+			simCandidate(simNode3, simWinnerGPU, 85, 20, 10*time.Second))},
 		{"exact three-way tie", append(slices.Clone(cluster),
-			simCandidate("gpu-node-0", simGPU3, 40, 20, 0))},
+			simCandidate("gpu-node-0", "GPU-0-3", 40, 20, 0))},
 	}
 
 	rng := rand.New(rand.NewPCG(2026, 1119))
@@ -381,13 +381,13 @@ func TestSimulationInputOrderIndependent(t *testing.T) {
 
 	// The three-way tie is decided by NodeName: gpu-node-0 sorts first.
 	got, _ := engine.Select(clusters[2].candidates, validRequest(), testNow)
-	if got.SelectedNode != "gpu-node-0" || got.SelectedGPU != simGPU3 {
-		t.Fatalf("three-way tie picked %s/%s, want gpu-node-0/GPU-3", got.SelectedNode, got.SelectedGPU)
+	if got.SelectedNode != "gpu-node-0" || got.SelectedGPU != "GPU-0-3" {
+		t.Fatalf("three-way tie picked %s/%s, want gpu-node-0/GPU-0-3", got.SelectedNode, got.SelectedGPU)
 	}
 }
 
 func TestSimulationDuplicateGPUIdentity(t *testing.T) {
-	best := simCandidate("gpu-node-9", simGPU0, 20, 0, 0) // new identity; would score 100
+	best := simCandidate("gpu-node-9", "GPU-9-0", 20, 0, 0) // new identity; would score 100
 
 	tests := []struct {
 		name       string
@@ -401,45 +401,62 @@ func TestSimulationDuplicateGPUIdentity(t *testing.T) {
 			name:      "identical duplicate of the best GPU",
 			extra:     []Candidate{best, best},
 			wantNode:  simNode3,
-			wantGPU:   gpu1,
+			wantGPU:   simWinnerGPU,
 			wantDupes: 2,
 		},
 		{
 			name: "conflicting duplicate: fresh and stale snapshots",
 			extra: []Candidate{
 				best,
-				simCandidate("gpu-node-9", simGPU0, 20, 0, time.Hour),
+				simCandidate("gpu-node-9", "GPU-9-0", 20, 0, time.Hour),
 			},
 			wantNode:  simNode3,
-			wantGPU:   gpu1,
+			wantGPU:   simWinnerGPU,
 			wantDupes: 2,
 		},
 		{
 			name: "conflicting duplicate: idle and overloaded snapshots",
 			extra: []Candidate{
 				best,
-				simCandidate("gpu-node-9", simGPU0, 20, 100, 0),
+				simCandidate("gpu-node-9", "GPU-9-0", 20, 100, 0),
 			},
 			wantNode:  simNode3,
-			wantGPU:   gpu1,
+			wantGPU:   simWinnerGPU,
 			wantDupes: 2,
 		},
 		{
 			name:      "triplicate",
 			extra:     []Candidate{best, best, best},
 			wantNode:  simNode3,
-			wantGPU:   gpu1,
+			wantGPU:   simWinnerGPU,
 			wantDupes: 3,
 		},
 		{
-			name: "same UUID on different nodes is two GPUs",
+			name: "same UUID on different nodes is rejected on both",
 			extra: []Candidate{
 				simCandidate("gpu-node-5", "GPU-X", 20, 0, 0),
 				simCandidate("gpu-node-6", "GPU-X", 20, 0, 0),
 			},
-			wantNode:  "gpu-node-5",
-			wantGPU:   "GPU-X",
+			wantNode:  simNode3,
+			wantGPU:   simWinnerGPU,
 			wantDupes: 0,
+			wantReason: map[string]string{
+				"gpu-node-5/GPU-X": ReasonConflictingGPUNode,
+				"gpu-node-6/GPU-X": ReasonConflictingGPUNode,
+			},
+		},
+		{
+			name: "best GPU also reported by another node loses both copies",
+			extra: []Candidate{
+				simCandidate("gpu-node-5", simWinnerGPU, 40, 20, 0),
+			},
+			wantNode:  simNode4,
+			wantGPU:   "GPU-4-0",
+			wantDupes: 0,
+			wantReason: map[string]string{
+				"gpu-node-3/GPU-3-1": ReasonConflictingGPUNode,
+				"gpu-node-5/GPU-3-1": ReasonConflictingGPUNode,
+			},
 		},
 		{
 			name: "repeated empty identity is invalid, not duplicate",
@@ -448,7 +465,7 @@ func TestSimulationDuplicateGPUIdentity(t *testing.T) {
 				simCandidate("", "", 20, 0, 0),
 			},
 			wantNode:  simNode3,
-			wantGPU:   gpu1,
+			wantGPU:   simWinnerGPU,
 			wantDupes: 0,
 			wantReason: map[string]string{
 				"/": ReasonInvalidIdentity,
@@ -461,7 +478,7 @@ func TestSimulationDuplicateGPUIdentity(t *testing.T) {
 			// Drop the fixture's own duplicate pair so wantDupes counts
 			// only what the case adds.
 			candidates := slices.DeleteFunc(simCandidates(simulatedCluster()), func(c Candidate) bool {
-				return c.Sample.NodeName == simNode4 && c.Sample.GPUUUID == simGPU2
+				return c.Sample.NodeName == simNode4 && c.Sample.GPUUUID == simDuplicateGPU
 			})
 			candidates = append(candidates, tt.extra...)
 
@@ -497,6 +514,7 @@ func TestSimulationDuplicateGPUIdentity(t *testing.T) {
 func TestSimulationAgainstReferenceModel(t *testing.T) {
 	rng := rand.New(rand.NewPCG(2026, 1119))
 	engine := NewEngine()
+	conflicts := 0
 
 	for i := range 500 {
 		req := Request{
@@ -531,6 +549,14 @@ func TestSimulationAgainstReferenceModel(t *testing.T) {
 				i, len(candidates), req, got, want)
 		}
 		checkDecisionInvariants(t, candidates, req, testNow, got)
+		for _, r := range got.Rejections {
+			if r.Reason == ReasonConflictingGPUNode {
+				conflicts++
+			}
+		}
+	}
+	if conflicts == 0 {
+		t.Fatal("no generated cluster reported a GPU on two Nodes")
 	}
 }
 
@@ -614,32 +640,54 @@ const (
 
 // randomCluster builds 1–8 nodes with 1–8 GPUs each. Values sit on a
 // coarse grid so that exact score ties are common. About one GPU in
-// ten is reported twice with an independent snapshot.
+// ten is reported twice on its own Node with an independent snapshot,
+// and about one in twenty also by another Node.
 func randomCluster(rng *rand.Rand, req Request) []simGPU {
 	var gpus []simGPU
-	for n := range 1 + rng.IntN(8) {
+	nodes := 1 + rng.IntN(8)
+	for n := range nodes {
 		node := fmt.Sprintf("sim-node-%02d", n)
 		for g := range 1 + rng.IntN(8) {
-			gpus = append(gpus, randomGPU(rng, node, fmt.Sprintf("GPU-%d", g), req))
+			gpus = append(gpus, randomGPU(rng, node, fmt.Sprintf("GPU-%02d-%d", n, g), req))
 		}
 	}
 
 	for _, g := range slices.Clone(gpus) {
 		s := g.candidate.Sample
-		if g.wantReason != ReasonInvalidIdentity && rng.IntN(10) == 0 {
+		if g.wantReason == ReasonInvalidIdentity {
+			continue
+		}
+		if rng.IntN(10) == 0 {
 			gpus = append(gpus, randomGPU(rng, s.NodeName, s.GPUUUID, req))
+		}
+		if rng.IntN(20) == 0 {
+			other := fmt.Sprintf("sim-node-%02d", rng.IntN(nodes+1))
+			gpus = append(gpus, randomGPU(rng, other, s.GPUUUID, req))
 		}
 	}
 
 	type key struct{ node, gpu string }
 	counts := map[key]int{}
+	nodesPerGPU := map[string]map[string]bool{}
 	for _, g := range gpus {
-		counts[key{g.candidate.Sample.NodeName, g.candidate.Sample.GPUUUID}]++
+		s := g.candidate.Sample
+		if g.wantReason == ReasonInvalidIdentity {
+			continue
+		}
+		counts[key{s.NodeName, s.GPUUUID}]++
+		if nodesPerGPU[s.GPUUUID] == nil {
+			nodesPerGPU[s.GPUUUID] = map[string]bool{}
+		}
+		nodesPerGPU[s.GPUUUID][s.NodeName] = true
 	}
 	for i, g := range gpus {
 		s := g.candidate.Sample
-		if g.wantReason != ReasonInvalidIdentity && counts[key{s.NodeName, s.GPUUUID}] > 1 {
+		switch {
+		case g.wantReason == ReasonInvalidIdentity:
+		case counts[key{s.NodeName, s.GPUUUID}] > 1:
 			gpus[i].wantReason = ReasonDuplicateGPU
+		case len(nodesPerGPU[s.GPUUUID]) > 1:
+			gpus[i].wantReason = ReasonConflictingGPUNode
 		}
 	}
 

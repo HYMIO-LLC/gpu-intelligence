@@ -2,29 +2,29 @@ Fixture:   conflicting-samples
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s
 
-Selected dup-node-3/GPU-3a with score 86.000; 8 of 17 candidates eligible, 9 rejected. It leads dup-node-2/GPU-2a (82.500) by 3.500.
+Selected dup-node-3/GPU-3a with score 86.000; 6 of 17 candidates eligible, 11 rejected. It leads dup-node-2/GPU-2a (82.500) by 3.500.
 
-Eligible (8):
-  RANK  NODE        GPU         SCORE   TEMP °C  UTIL %  NOTE
-  1     dup-node-3  GPU-3a      86.000  40       20      selected
-  2     dup-node-2  GPU-2a      82.500  42       25
-  3     dup-node-1  GPU-1e      79.000  50       30
-  4     dup-node-3  GPU-3b      79.000  48       30
-  5     dup-node-3  GPU-3c      75.500  55       35
-  6     dup-node-1  GPU-1d      72.000  50       40
-  7     dup-node-2  GPU-shared  65.000  60       50
-  8     dup-node-3  GPU-shared  65.000  60       50
+Eligible (6):
+  RANK  NODE        GPU     SCORE   TEMP °C  UTIL %  NOTE
+  1     dup-node-3  GPU-3a  86.000  40       20      selected
+  2     dup-node-2  GPU-2a  82.500  42       25
+  3     dup-node-1  GPU-1e  79.000  50       30
+  4     dup-node-3  GPU-3b  79.000  48       30
+  5     dup-node-3  GPU-3c  75.500  55       35
+  6     dup-node-1  GPU-1d  72.000  50       40
 
-Rejected (9):
-  NODE        GPU     REASON           DETAIL
-  dup-node-1  GPU-1a  DuplicateGPU     2 samples reported for the same Node and GPU UUID
-  dup-node-1  GPU-1a  DuplicateGPU     2 samples reported for the same Node and GPU UUID
-  dup-node-1  GPU-1b  DuplicateGPU     2 samples reported for the same Node and GPU UUID
-  dup-node-1  GPU-1b  DuplicateGPU     2 samples reported for the same Node and GPU UUID
-  dup-node-1  GPU-1c  DuplicateGPU     3 samples reported for the same Node and GPU UUID
-  dup-node-1  GPU-1c  DuplicateGPU     3 samples reported for the same Node and GPU UUID
-  dup-node-1  GPU-1c  DuplicateGPU     3 samples reported for the same Node and GPU UUID
-  dup-node-2  GPU-2b  StaleTelemetry   utilization is 2m1s old, limit 2m0s
-  dup-node-2  GPU-2c  FutureTelemetry  temperature observed 1s in the future
+Rejected (11):
+  NODE        GPU         REASON              DETAIL
+  dup-node-1  GPU-1a      DuplicateGPU        2 samples reported for the same Node and GPU UUID
+  dup-node-1  GPU-1a      DuplicateGPU        2 samples reported for the same Node and GPU UUID
+  dup-node-1  GPU-1b      DuplicateGPU        2 samples reported for the same Node and GPU UUID
+  dup-node-1  GPU-1b      DuplicateGPU        2 samples reported for the same Node and GPU UUID
+  dup-node-1  GPU-1c      DuplicateGPU        3 samples reported for the same Node and GPU UUID
+  dup-node-1  GPU-1c      DuplicateGPU        3 samples reported for the same Node and GPU UUID
+  dup-node-1  GPU-1c      DuplicateGPU        3 samples reported for the same Node and GPU UUID
+  dup-node-2  GPU-2b      StaleTelemetry      utilization is 2m1s old, limit 2m0s
+  dup-node-2  GPU-2c      FutureTelemetry     temperature observed 1s in the future
+  dup-node-2  GPU-shared  ConflictingGPUNode  GPU UUID also reported by dup-node-3
+  dup-node-3  GPU-shared  ConflictingGPUNode  GPU UUID also reported by dup-node-2
 
 Expectations: PASS

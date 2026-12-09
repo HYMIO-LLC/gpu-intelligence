@@ -22,6 +22,7 @@ const maxFixtureBytes = 4 << 20
 var knownReasons = []string{
 	scheduling.ReasonInvalidIdentity,
 	scheduling.ReasonDuplicateGPU,
+	scheduling.ReasonConflictingGPUNode,
 	scheduling.ReasonMissingTelemetry,
 	scheduling.ReasonInvalidTelemetry,
 	scheduling.ReasonFutureTelemetry,

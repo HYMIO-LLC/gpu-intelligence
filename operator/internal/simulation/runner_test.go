@@ -210,6 +210,18 @@ func TestRejectionDetail(t *testing.T) {
 			want:   "empty Node name and GPU UUID",
 		},
 		{
+			name:   "whitespace-only Node name, padded UUID",
+			sample: telemetry.Sample{NodeName: " ", GPUUUID: "GPU-0 "},
+			reason: scheduling.ReasonInvalidIdentity,
+			want:   "empty Node name; leading or trailing whitespace in GPU UUID",
+		},
+		{
+			name:   "padded Node name and UUID",
+			sample: telemetry.Sample{NodeName: "\tnode-a", GPUUUID: " GPU-0"},
+			reason: scheduling.ReasonInvalidIdentity,
+			want:   "leading or trailing whitespace in Node name and GPU UUID",
+		},
+		{
 			name:   "duplicate",
 			sample: sample(fresh, fresh),
 			reason: scheduling.ReasonDuplicateGPU,

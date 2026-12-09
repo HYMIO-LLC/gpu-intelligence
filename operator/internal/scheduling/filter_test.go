@@ -17,6 +17,10 @@ const (
 	nodeB = "node-b"
 	gpu1  = "GPU-1"
 
+	// A GPU UUID belongs to one Node; GPUs on other Nodes get their own.
+	gpuB1 = "GPU-b1"
+	gpuC1 = "GPU-c1"
+
 	testKey = "pod-1"
 )
 
@@ -162,6 +166,30 @@ func TestFilterSingleCandidate(t *testing.T) {
 			name:       "missing GPU UUID",
 			candidate:  gpu(nodeA, "", 60, 50),
 			wantReason: ReasonInvalidIdentity,
+		},
+		{
+			name:       "whitespace-only node name",
+			candidate:  gpu(" ", gpu1, 60, 50),
+			wantReason: ReasonInvalidIdentity,
+		},
+		{
+			name:       "whitespace-only GPU UUID",
+			candidate:  gpu(nodeA, "\t", 60, 50),
+			wantReason: ReasonInvalidIdentity,
+		},
+		{
+			name:       "node name with trailing space",
+			candidate:  gpu(nodeA+" ", gpu1, 60, 50),
+			wantReason: ReasonInvalidIdentity,
+		},
+		{
+			name:       "GPU UUID with leading newline",
+			candidate:  gpu(nodeA, "\n"+gpu1, 60, 50),
+			wantReason: ReasonInvalidIdentity,
+		},
+		{
+			name:      "inner space is allowed",
+			candidate: gpu("node a", gpu1, 60, 50),
 		},
 		{
 			name:       "missing temperature",
@@ -350,8 +378,8 @@ func TestFilterDuplicateGPUIdentity(t *testing.T) {
 
 	candidates := []Candidate{
 		gpu(nodeA, gpu1, 60, 10),
-		stale,                    // same identity, conflicting snapshot
-		gpu(nodeB, gpu1, 60, 10), // same UUID on another node is distinct
+		stale,                     // same identity, conflicting snapshot
+		gpu(nodeB, gpuB1, 60, 10), // distinct UUID on another node
 		gpu("", "", 60, 10),
 		gpu("", "", 60, 10), // empty identities are invalid, not duplicates
 	}
@@ -361,7 +389,7 @@ func TestFilterDuplicateGPUIdentity(t *testing.T) {
 		t.Fatalf("Filter() unexpected error: %v", err)
 	}
 
-	if got, want := eligibleIDs(result.Eligible), []string{"node-b/GPU-1"}; !slices.Equal(got, want) {
+	if got, want := eligibleIDs(result.Eligible), []string{"node-b/GPU-b1"}; !slices.Equal(got, want) {
 		t.Fatalf("Eligible = %v, want %v", got, want)
 	}
 
@@ -376,21 +404,125 @@ func TestFilterDuplicateGPUIdentity(t *testing.T) {
 	}
 }
 
+func TestFilterGPUOnSeveralNodes(t *testing.T) {
+	tests := []struct {
+		name           string
+		candidates     []Candidate
+		wantEligible   []string
+		wantRejections []Rejection
+	}{
+		{
+			name: "UUID on two nodes rejects both",
+			candidates: []Candidate{
+				gpu(nodeA, gpu1, 30, 0),
+				gpu(nodeB, gpu1, 60, 50),
+				gpu(nodeB, gpuB1, 60, 50),
+			},
+			wantEligible: []string{"node-b/GPU-b1"},
+			wantRejections: []Rejection{
+				{NodeName: nodeA, GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+				{NodeName: nodeB, GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+			},
+		},
+		{
+			name: "UUID on three nodes",
+			candidates: []Candidate{
+				gpu(nodeA, gpu1, 30, 0),
+				gpu(nodeB, gpu1, 30, 0),
+				gpu("node-c", gpu1, 30, 0),
+			},
+			wantRejections: []Rejection{
+				{NodeName: nodeA, GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+				{NodeName: nodeB, GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+				{NodeName: "node-c", GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+			},
+		},
+		{
+			name: "duplicate copies keep DuplicateGPU, other node gets ConflictingGPUNode",
+			candidates: []Candidate{
+				gpu(nodeA, gpu1, 30, 0),
+				gpu(nodeA, gpu1, 30, 0),
+				gpu(nodeB, gpu1, 30, 0),
+			},
+			wantRejections: []Rejection{
+				{NodeName: nodeA, GPUUUID: gpu1, Reason: ReasonDuplicateGPU},
+				{NodeName: nodeA, GPUUUID: gpu1, Reason: ReasonDuplicateGPU},
+				{NodeName: nodeB, GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+			},
+		},
+		{
+			name: "conflict is checked before telemetry",
+			candidates: []Candidate{
+				withTemp(gpu(nodeA, gpu1, 30, 0), nil),
+				gpu(nodeB, gpu1, 95, 0),
+			},
+			wantRejections: []Rejection{
+				{NodeName: nodeA, GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+				{NodeName: nodeB, GPUUUID: gpu1, Reason: ReasonConflictingGPUNode},
+			},
+		},
+		{
+			name: "UUIDs differing only in case are different GPUs",
+			candidates: []Candidate{
+				gpu(nodeA, "GPU-abc", 30, 0),
+				gpu(nodeB, "GPU-ABC", 30, 0),
+			},
+			wantEligible: []string{"node-a/GPU-abc", "node-b/GPU-ABC"},
+		},
+		{
+			name: "invalid identity does not create a conflict",
+			candidates: []Candidate{
+				gpu(nodeA, gpu1, 30, 0),
+				gpu(" "+nodeB, gpu1, 30, 0),
+			},
+			wantEligible: []string{nodeA + "/" + gpu1},
+			wantRejections: []Rejection{
+				{NodeName: " " + nodeB, GPUUUID: gpu1, Reason: ReasonInvalidIdentity},
+			},
+		},
+		{
+			name: "same node name is not a conflict",
+			candidates: []Candidate{
+				gpu(nodeA, gpu1, 30, 0),
+				gpu(nodeA, "GPU-2", 30, 0),
+			},
+			wantEligible: []string{nodeA + "/" + gpu1, nodeA + "/GPU-2"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, perm := range [][]Candidate{tt.candidates, reversed(tt.candidates)} {
+				result, err := Filter(perm, validRequest(), testNow)
+				if err != nil {
+					t.Fatalf("Filter() unexpected error: %v", err)
+				}
+				if got := eligibleIDs(result.Eligible); !slices.Equal(got, tt.wantEligible) {
+					t.Fatalf("Eligible = %v, want %v", got, tt.wantEligible)
+				}
+				if !slices.Equal(result.Rejections, tt.wantRejections) {
+					t.Fatalf("Rejections = %+v, want %+v", result.Rejections, tt.wantRejections)
+				}
+			}
+		})
+	}
+}
+
 func TestFilterMixedSetSortedAndOrderIndependent(t *testing.T) {
 	candidates := []Candidate{
-		gpu("node-c", "GPU-2", 60, 10),
+		gpu("node-c", "GPU-c2", 60, 10),
 		gpu(nodeA, "GPU-9", 95, 10), // overheated
-		gpu(nodeB, gpu1, 60, 95),    // overloaded
+		gpu(nodeB, gpuB1, 60, 95),   // overloaded
 		gpu(nodeA, "GPU-2", 70, 30),
 		withUtil(gpu(nodeB, "GPU-0", 60, 10), nil), // missing
 		gpu(nodeA, "GPU-10", 50, 50),
 	}
 
-	wantEligible := []string{"node-a/GPU-10", "node-a/GPU-2", "node-c/GPU-2"}
+	wantEligible := []string{"node-a/GPU-10", "node-a/GPU-2", "node-c/GPU-c2"}
 	wantRejections := []Rejection{
 		{NodeName: nodeA, GPUUUID: "GPU-9", Reason: ReasonTemperatureExceeded},
 		{NodeName: nodeB, GPUUUID: "GPU-0", Reason: ReasonMissingTelemetry},
-		{NodeName: nodeB, GPUUUID: gpu1, Reason: ReasonUtilizationExceeded},
+		{NodeName: nodeB, GPUUUID: gpuB1, Reason: ReasonUtilizationExceeded},
 	}
 
 	for _, perm := range [][]Candidate{
@@ -444,8 +576,8 @@ func TestSelectMemoryCapacityReadingsKeepDecision(t *testing.T) {
 	plain := []Candidate{
 		gpu(nodeA, gpu1, 60, 50),
 		gpu(nodeA, "GPU-2", 45, 10),
-		gpu(nodeB, gpu1, 70, 0),
-		gpu(nodeB, "GPU-2", 90, 10),
+		gpu(nodeB, gpuB1, 70, 0),
+		gpu(nodeB, "GPU-b2", 90, 10),
 	}
 	withReadings := []Candidate{
 		withMemory(plain[0], 19968, testNow),
@@ -646,8 +778,8 @@ func TestFilterMemoryRequestZeroSkipsCheck(t *testing.T) {
 	candidates := []Candidate{
 		gpu(nodeA, gpu1, 60, 50),
 		withMemory(gpu(nodeA, "GPU-2", 60, 50), 0, testNow),
-		withMemory(gpu(nodeB, gpu1, 60, 50), 1024, testNow.Add(-time.Hour)),
-		withMemory(gpu(nodeB, "GPU-2", 60, 50), 1024, testNow.Add(time.Hour)),
+		withMemory(gpu(nodeB, gpuB1, 60, 50), 1024, testNow.Add(-time.Hour)),
+		withMemory(gpu(nodeB, "GPU-b2", 60, 50), 1024, testNow.Add(time.Hour)),
 	}
 
 	result, err := Filter(candidates, validRequest(), testNow)
@@ -663,8 +795,8 @@ func TestSelectMemoryRequestDoesNotChangeScore(t *testing.T) {
 	// Memory admits or rejects; it does not rank. The GPU with far more
 	// free memory loses to the cooler, less busy one.
 	roomy := withMemory(gpu(nodeA, gpu1, 70, 60), 80000, testNow)
-	tight := withMemory(gpu(nodeB, gpu1, 40, 10), 8192, testNow)
-	short := withMemory(gpu(nodeB, "GPU-2", 30, 0), 8191, testNow)
+	tight := withMemory(gpu(nodeB, gpuB1, 40, 10), 8192, testNow)
+	short := withMemory(gpu(nodeB, "GPU-b2", 30, 0), 8191, testNow)
 
 	req := validRequest()
 	req.MemoryRequestMiB = 8192
@@ -679,10 +811,10 @@ func TestSelectMemoryRequestDoesNotChangeScore(t *testing.T) {
 		t.Fatalf("Select() unexpected error: %v", err)
 	}
 
-	if !d.Found || d.SelectedNode != nodeB || d.SelectedGPU != gpu1 || d.Score != plain.Score {
-		t.Fatalf("Select() = %+v, want %s/%s with score %v", d, nodeB, gpu1, plain.Score)
+	if !d.Found || d.SelectedNode != nodeB || d.SelectedGPU != gpuB1 || d.Score != plain.Score {
+		t.Fatalf("Select() = %+v, want %s/%s with score %v", d, nodeB, gpuB1, plain.Score)
 	}
-	wantRejections := []Rejection{{NodeName: nodeB, GPUUUID: "GPU-2", Reason: ReasonInsufficientMemory}}
+	wantRejections := []Rejection{{NodeName: nodeB, GPUUUID: "GPU-b2", Reason: ReasonInsufficientMemory}}
 	if !slices.Equal(d.Rejections, wantRejections) {
 		t.Fatalf("Rejections = %+v, want %+v", d.Rejections, wantRejections)
 	}
@@ -692,8 +824,8 @@ func TestSelectMemoryRequestInputOrderIndependent(t *testing.T) {
 	candidates := []Candidate{
 		withMemory(gpu(nodeA, gpu1, 50, 20), 16384, testNow),
 		withMemory(gpu(nodeA, "GPU-2", 50, 20), 4096, testNow),
-		withMemory(gpu(nodeB, gpu1, 50, 20), 16384, testNow),
-		gpu(nodeB, "GPU-2", 30, 0),
+		withMemory(gpu(nodeB, gpuB1, 50, 20), 16384, testNow),
+		gpu(nodeB, "GPU-b2", 30, 0),
 		withMemory(gpu(nodeB, "GPU-3", 45, 5), 16384, testNow.Add(-time.Hour)),
 	}
 	req := validRequest()

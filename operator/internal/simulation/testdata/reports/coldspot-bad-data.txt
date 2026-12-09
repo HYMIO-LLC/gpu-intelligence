@@ -2,29 +2,29 @@ Fixture:   coldspot-bad-data
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s
 
-Selected warm-node-1/GPU-2 with score 75.500; 4 of 17 candidates eligible, 13 rejected. It leads warm-node-1/GPU-0 (72.000) by 3.500.
+Selected warm-node-1/GPU-warm1-2 with score 75.500; 4 of 17 candidates eligible, 13 rejected. It leads warm-node-1/GPU-warm1-0 (72.000) by 3.500.
 
 Eligible (4):
-  RANK  NODE         GPU    SCORE   TEMP °C  UTIL %  NOTE
-  1     warm-node-1  GPU-2  75.500  54       35      selected
-  2     warm-node-1  GPU-0  72.000  58       40
-  3     warm-node-1  GPU-1  58.500  62       55
-  4     warm-node-1  GPU-3  58.000  50       60
+  RANK  NODE         GPU          SCORE   TEMP °C  UTIL %  NOTE
+  1     warm-node-1  GPU-warm1-2  75.500  54       35      selected
+  2     warm-node-1  GPU-warm1-0  72.000  58       40
+  3     warm-node-1  GPU-warm1-1  58.500  62       55
+  4     warm-node-1  GPU-warm1-3  58.000  50       60
 
 Rejected (13):
-  NODE         GPU      REASON            DETAIL
-  ""           GPU-x-0  InvalidIdentity   empty Node name
-  cold-node-1  GPU-0    StaleTelemetry    temperature is 5m0s old, limit 2m0s
-  cold-node-1  GPU-1    MissingTelemetry  no temperature reading
-  cold-node-1  GPU-2    FutureTelemetry   temperature observed 30s in the future
-  cold-node-1  GPU-3    InvalidTelemetry  invalid utilization value
-  cold-node-2  GPU-0    InvalidTelemetry  invalid temperature value
-  cold-node-2  GPU-1    InvalidTelemetry  invalid utilization value
-  cold-node-2  GPU-2    InvalidTelemetry  invalid memory used value
-  cold-node-2  GPU-3    InvalidTelemetry  temperature timestamp is required
-  cold-node-3  ""       InvalidIdentity   empty GPU UUID
-  cold-node-3  GPU-0    DuplicateGPU      2 samples reported for the same Node and GPU UUID
-  cold-node-3  GPU-0    DuplicateGPU      2 samples reported for the same Node and GPU UUID
-  cold-node-3  GPU-1    StaleTelemetry    utilization is 3m0s old, limit 2m0s
+  NODE         GPU          REASON            DETAIL
+  ""           GPU-x-0      InvalidIdentity   empty Node name
+  cold-node-1  GPU-cold1-0  StaleTelemetry    temperature is 5m0s old, limit 2m0s
+  cold-node-1  GPU-cold1-1  MissingTelemetry  no temperature reading
+  cold-node-1  GPU-cold1-2  FutureTelemetry   temperature observed 30s in the future
+  cold-node-1  GPU-cold1-3  InvalidTelemetry  invalid utilization value
+  cold-node-2  GPU-cold2-0  InvalidTelemetry  invalid temperature value
+  cold-node-2  GPU-cold2-1  InvalidTelemetry  invalid utilization value
+  cold-node-2  GPU-cold2-2  InvalidTelemetry  invalid memory used value
+  cold-node-2  GPU-cold2-3  InvalidTelemetry  temperature timestamp is required
+  cold-node-3  ""           InvalidIdentity   empty GPU UUID
+  cold-node-3  GPU-cold3-0  DuplicateGPU      2 samples reported for the same Node and GPU UUID
+  cold-node-3  GPU-cold3-0  DuplicateGPU      2 samples reported for the same Node and GPU UUID
+  cold-node-3  GPU-cold3-1  StaleTelemetry    utilization is 3m0s old, limit 2m0s
 
 Expectations: PASS

@@ -11,18 +11,18 @@
   "selected": {
     "rank": 1,
     "nodeName": "gap-node-3",
-    "gpuUUID": "GPU-0",
+    "gpuUUID": "GPU-gap3-0",
     "score": 93,
     "temperatureCelsius": 34,
     "utilizationPercent": 10,
     "topGroup": true
   },
-  "summary": "Selected gap-node-3/GPU-0 with score 93.000; 6 of 16 candidates eligible, 10 rejected. It leads gap-node-2/GPU-3 (81.500) by 11.500.",
+  "summary": "Selected gap-node-3/GPU-gap3-0 with score 93.000; 6 of 16 candidates eligible, 10 rejected. It leads gap-node-2/GPU-gap2-3 (81.500) by 11.500.",
   "ranking": [
     {
       "rank": 1,
       "nodeName": "gap-node-3",
-      "gpuUUID": "GPU-0",
+      "gpuUUID": "GPU-gap3-0",
       "score": 93,
       "temperatureCelsius": 34,
       "utilizationPercent": 10,
@@ -31,7 +31,7 @@
     {
       "rank": 2,
       "nodeName": "gap-node-2",
-      "gpuUUID": "GPU-3",
+      "gpuUUID": "GPU-gap2-3",
       "score": 81.5,
       "temperatureCelsius": 68,
       "utilizationPercent": 20
@@ -39,7 +39,7 @@
     {
       "rank": 3,
       "nodeName": "gap-node-3",
-      "gpuUUID": "GPU-3",
+      "gpuUUID": "GPU-gap3-3",
       "score": 79,
       "temperatureCelsius": 42.5,
       "utilizationPercent": 30
@@ -47,7 +47,7 @@
     {
       "rank": 4,
       "nodeName": "gap-node-2",
-      "gpuUUID": "GPU-2",
+      "gpuUUID": "GPU-gap2-2",
       "score": 72,
       "temperatureCelsius": 51,
       "utilizationPercent": 40
@@ -55,7 +55,7 @@
     {
       "rank": 5,
       "nodeName": "gap-node-4",
-      "gpuUUID": "GPU-1",
+      "gpuUUID": "GPU-gap4-1",
       "score": 65,
       "temperatureCelsius": 59.5,
       "utilizationPercent": 50
@@ -63,7 +63,7 @@
     {
       "rank": 6,
       "nodeName": "gap-node-4",
-      "gpuUUID": "GPU-2",
+      "gpuUUID": "GPU-gap4-2",
       "score": 14,
       "temperatureCelsius": 85,
       "utilizationPercent": 80
@@ -72,61 +72,61 @@
   "rejected": [
     {
       "nodeName": "gap-node-1",
-      "gpuUUID": "GPU-0",
+      "gpuUUID": "GPU-gap1-0",
       "reason": "MissingTelemetry",
       "detail": "no temperature or utilization reading"
     },
     {
       "nodeName": "gap-node-1",
-      "gpuUUID": "GPU-1",
+      "gpuUUID": "GPU-gap1-1",
       "reason": "MissingTelemetry",
       "detail": "no temperature or utilization reading"
     },
     {
       "nodeName": "gap-node-1",
-      "gpuUUID": "GPU-2",
+      "gpuUUID": "GPU-gap1-2",
       "reason": "MissingTelemetry",
       "detail": "no temperature or utilization reading"
     },
     {
       "nodeName": "gap-node-1",
-      "gpuUUID": "GPU-3",
+      "gpuUUID": "GPU-gap1-3",
       "reason": "MissingTelemetry",
       "detail": "no temperature or utilization reading"
     },
     {
       "nodeName": "gap-node-2",
-      "gpuUUID": "GPU-0",
+      "gpuUUID": "GPU-gap2-0",
       "reason": "MissingTelemetry",
       "detail": "no utilization reading"
     },
     {
       "nodeName": "gap-node-2",
-      "gpuUUID": "GPU-1",
+      "gpuUUID": "GPU-gap2-1",
       "reason": "MissingTelemetry",
       "detail": "no temperature reading"
     },
     {
       "nodeName": "gap-node-3",
-      "gpuUUID": "GPU-1",
+      "gpuUUID": "GPU-gap3-1",
       "reason": "StaleTelemetry",
       "detail": "temperature is 1m1s old, limit 1m0s"
     },
     {
       "nodeName": "gap-node-3",
-      "gpuUUID": "GPU-2",
+      "gpuUUID": "GPU-gap3-2",
       "reason": "StaleTelemetry",
       "detail": "utilization is 1m30s old, limit 1m0s"
     },
     {
       "nodeName": "gap-node-4",
-      "gpuUUID": "GPU-0",
+      "gpuUUID": "GPU-gap4-0",
       "reason": "FutureTelemetry",
       "detail": "temperature observed 1s in the future"
     },
     {
       "nodeName": "gap-node-4",
-      "gpuUUID": "GPU-3",
+      "gpuUUID": "GPU-gap4-3",
       "reason": "UtilizationExceeded",
       "detail": "utilization 81 % exceeds limit 80 %"
     }

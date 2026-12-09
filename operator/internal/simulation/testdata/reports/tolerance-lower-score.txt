@@ -2,15 +2,15 @@ Fixture:   tolerance-lower-score
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s, tie-break key "job-0003", score tolerance 2
 
-Selected tol-node-c/GPU-0 with score 84.600; 5 of 5 candidates eligible, 0 rejected. 3 GPUs within tolerance 2 of the best score 86.000; the tie-break (tie-break key hash, then NodeName, GPUUUID) chose it.
+Selected tol-node-c/GPU-tolc-0 with score 84.600; 5 of 5 candidates eligible, 0 rejected. 3 GPUs within tolerance 2 of the best score 86.000; the tie-break (tie-break key hash, then NodeName, GPUUUID) chose it.
 
 Eligible (5):
-  RANK  NODE        GPU    SCORE   TEMP °C  UTIL %  NOTE
-  1     tol-node-c  GPU-0  84.600  40       22      selected
-  2     tol-node-a  GPU-0  86.000  40       20      top group, not chosen
-  3     tol-node-b  GPU-0  85.300  40       21      top group, not chosen
-  4     tol-node-d  GPU-0  83.900  40       23
-  5     tol-node-e  GPU-0  69.000  62       40
+  RANK  NODE        GPU         SCORE   TEMP °C  UTIL %  NOTE
+  1     tol-node-c  GPU-tolc-0  84.600  40       22      selected
+  2     tol-node-a  GPU-tola-0  86.000  40       20      top group, not chosen
+  3     tol-node-b  GPU-tolb-0  85.300  40       21      top group, not chosen
+  4     tol-node-d  GPU-told-0  83.900  40       23
+  5     tol-node-e  GPU-tole-0  69.000  62       40
 
 Rejected (0):
 

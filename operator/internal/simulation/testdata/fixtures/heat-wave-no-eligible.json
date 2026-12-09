@@ -7,19 +7,19 @@
     {
       "name": "hw-node-1",
       "gpus": [
-        {"uuid": "GPU-0", "temperatureCelsius": {"value": 86, "age": "15s"}, "utilizationPercent": {"value": 10, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
-        {"uuid": "GPU-1", "temperatureCelsius": {"value": 90, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
-        {"uuid": "GPU-2", "note": "one degree over the limit", "temperatureCelsius": {"value": 81, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
-        {"uuid": "GPU-3", "temperatureCelsius": {"value": 70, "age": "15s"}, "utilizationPercent": {"value": 95, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}}
+        {"uuid": "GPU-hw1-0", "temperatureCelsius": {"value": 86, "age": "15s"}, "utilizationPercent": {"value": 10, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-hw1-1", "temperatureCelsius": {"value": 90, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-hw1-2", "note": "one degree over the limit", "temperatureCelsius": {"value": 81, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-hw1-3", "temperatureCelsius": {"value": 70, "age": "15s"}, "utilizationPercent": {"value": 95, "age": "15s"}, "expect": {"reason": "UtilizationExceeded"}}
       ]
     },
     {
       "name": "hw-node-2",
       "gpus": [
-        {"uuid": "GPU-0", "temperatureCelsius": {"value": 84, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
-        {"uuid": "GPU-1", "note": "the only cool GPU has stale telemetry", "temperatureCelsius": {"value": 45, "age": "10m"}, "utilizationPercent": {"value": 10, "age": "10m"}, "expect": {"reason": "StaleTelemetry"}},
-        {"uuid": "GPU-2", "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}},
-        {"uuid": "GPU-3", "temperatureCelsius": {"value": 92, "age": "15s"}, "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}}
+        {"uuid": "GPU-hw2-0", "temperatureCelsius": {"value": 84, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-hw2-1", "note": "the only cool GPU has stale telemetry", "temperatureCelsius": {"value": 45, "age": "10m"}, "utilizationPercent": {"value": 10, "age": "10m"}, "expect": {"reason": "StaleTelemetry"}},
+        {"uuid": "GPU-hw2-2", "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"reason": "MissingTelemetry"}},
+        {"uuid": "GPU-hw2-3", "temperatureCelsius": {"value": 92, "age": "15s"}, "utilizationPercent": {"value": 5, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}}
       ]
     }
   ],

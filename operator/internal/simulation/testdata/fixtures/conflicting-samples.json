@@ -1,6 +1,6 @@
 {
   "name": "conflicting-samples",
-  "description": "Duplicate samples, timestamp conflicts and a GPU UUID shared by two Nodes. Documents the Week 7 Day 3 conflict policy. The winner is not involved in any conflict.",
+  "description": "Duplicate samples, timestamp conflicts and a GPU UUID shared by two Nodes. Documents the Week 7 Day 3 conflict policy and the Week 9 Day 1 rule that a GPU UUID belongs to one Node. The winner is not involved in any conflict.",
   "evaluatedAt": "2026-10-29T12:00:00Z",
   "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
   "nodes": [
@@ -22,7 +22,7 @@
       "name": "dup-node-2",
       "note": "timestamp conflicts inside one sample",
       "gpus": [
-        {"uuid": "GPU-shared", "note": "same UUID as dup-node-3/GPU-shared; treated as a different GPU until Week 9", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 65.0}},
+        {"uuid": "GPU-shared", "note": "same UUID as dup-node-3/GPU-shared: rejected on both Nodes since Week 9", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"reason": "ConflictingGPUNode"}},
         {"uuid": "GPU-2a", "note": "readings 110s apart, both within the age limit", "temperatureCelsius": {"value": 42, "age": "5s"}, "utilizationPercent": {"value": 25, "age": "1m55s"}, "expect": {"score": 82.5}},
         {"uuid": "GPU-2b", "note": "straddles the limit: utilization is stale", "temperatureCelsius": {"value": 50, "age": "1m59s"}, "utilizationPercent": {"value": 30, "age": "2m1s"}, "expect": {"reason": "StaleTelemetry"}},
         {"uuid": "GPU-2c", "note": "temperature 1s in the future, utilization fresh", "temperatureCelsius": {"value": 45, "age": "-1s"}, "utilizationPercent": {"value": 20, "age": "1m"}, "expect": {"reason": "FutureTelemetry"}}
@@ -31,7 +31,7 @@
     {
       "name": "dup-node-3",
       "gpus": [
-        {"uuid": "GPU-shared", "note": "same UUID as dup-node-2/GPU-shared", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"score": 65.0}},
+        {"uuid": "GPU-shared", "note": "same UUID as dup-node-2/GPU-shared", "temperatureCelsius": {"value": 60, "age": "15s"}, "utilizationPercent": {"value": 50, "age": "15s"}, "expect": {"reason": "ConflictingGPUNode"}},
         {"uuid": "GPU-3a", "temperatureCelsius": {"value": 40, "age": "30s"}, "utilizationPercent": {"value": 20, "age": "30s"}, "expect": {"score": 86.0}},
         {"uuid": "GPU-3b", "note": "memory reading 1h old; memory freshness is not checked (Week 8)", "temperatureCelsius": {"value": 48, "age": "15s"}, "utilizationPercent": {"value": 30, "age": "15s"}, "memoryUsedMiB": {"value": 16384, "age": "1h"}, "expect": {"score": 79.0}},
         {"uuid": "GPU-3c", "note": "both readings exactly at the age limit", "temperatureCelsius": {"value": 55, "age": "2m"}, "utilizationPercent": {"value": 35, "age": "2m"}, "expect": {"score": 75.5}}

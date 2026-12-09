@@ -2,14 +2,14 @@ Fixture:   keyed-tie
 Evaluated: 2026-10-29T12:00:00Z
 Request:   max 80 °C, max 90 %, max age 2m0s, tie-break key "pod-0000"
 
-Selected tie-node-3/GPU-0 with score 86.000; 4 of 4 candidates eligible, 0 rejected. 4 GPUs tie at 86.000; the tie-break (tie-break key hash, then NodeName, GPUUUID) chose it.
+Selected tie-node-2/GPU-tie2-0 with score 86.000; 4 of 4 candidates eligible, 0 rejected. 4 GPUs tie at 86.000; the tie-break (tie-break key hash, then NodeName, GPUUUID) chose it.
 
 Eligible (4):
-  RANK  NODE        GPU    SCORE   TEMP °C  UTIL %  NOTE
-  1     tie-node-3  GPU-0  86.000  40       20      selected
-  2     tie-node-1  GPU-0  86.000  40       20      top group, not chosen
-  3     tie-node-2  GPU-0  86.000  40       20      top group, not chosen
-  4     tie-node-4  GPU-0  86.000  40       20      top group, not chosen
+  RANK  NODE        GPU         SCORE   TEMP °C  UTIL %  NOTE
+  1     tie-node-2  GPU-tie2-0  86.000  40       20      selected
+  2     tie-node-1  GPU-tie1-0  86.000  40       20      top group, not chosen
+  3     tie-node-4  GPU-tie4-0  86.000  40       20      top group, not chosen
+  4     tie-node-3  GPU-tie3-0  86.000  40       20      top group, not chosen
 
 Rejected (0):
 
