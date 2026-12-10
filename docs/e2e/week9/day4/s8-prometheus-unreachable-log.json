@@ -1,0 +1,1 @@
+{"time":"2026-12-10T15:38:07.715582-08:00","level":"INFO","msg":"GPU scheduling decision","evaluatedAt":"2026-12-10T23:38:07Z","found":false,"candidates":0,"eligible":0,"rejected":0,"reasons":{},"scoreTolerance":0,"tieBreakKeySet":false,"memoryRequestMiB":0,"noSelectionCause":"NoCandidates","nodes":4,"nodeStates":{"TelemetryFailed":4}}

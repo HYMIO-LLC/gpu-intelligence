@@ -7,7 +7,7 @@
 | 1 | 12/7 | Node/GPU identity mapping: a GPU UUID belongs to one Node; padded identity rejected |
 | 2 | 12/8 | Node snapshot adapter: read-only Node list and telemetry to Candidates at a fixed `now` |
 | 3 | 12/9 | Read-only decision command: Node list, Prometheus, snapshot, engine, one log line |
-| 4 | 12/10 | kind demo with the mock exporter, including the free and reserved memory series (planned) |
+| 4 | 12/10 | kind demo with the mock exporter, including the free and reserved memory series |
 | 5 | 12/11 | Smoothing decision, review and regression (planned) |
 
 ## Day 1 — Node/GPU Identity Mapping
@@ -410,3 +410,72 @@ make test
 | Lint on changed packages | 0 issues |
 | `make test` | Pass |
 | Full lint list, no per-linter cap | 92, unchanged; none in Week 9 code |
+
+## Day 4 — kind Demo
+
+Goal: run the Day 3 command against a real API server and Prometheus
+with several GPU Nodes, and check the open identity question: can the
+`node` label come from a relabel rule instead of the exporter?
+
+Full record: `docs/e2e/week9/day4/scheduling-decision-validation.md`.
+
+### Setup
+
+| Item | Value |
+|---|---|
+| Cluster | kind `hymio-week9`: control plane without GPUs, three workers |
+| Exporters | One DaemonSet per profile (idle, busy, small free memory), selected by a Node label; UUID `GPU-MOCK-<Node>` |
+| Node label | Exporters serve `UUID` only; Prometheus sets `node` from `__meta_kubernetes_pod_node_name` |
+
+The mock exporter now reads its values from `MOCK_TEMPERATURE_CELSIUS`,
+`MOCK_UTILIZATION_PERCENT`, `MOCK_MEMORY_USED_MIB`,
+`MOCK_MEMORY_FREE_MIB`, `MOCK_MEMORY_RESERVED_MIB`, and drops the
+`node` label with `MOCK_OMIT_NODE_LABEL=true`. Defaults are unchanged;
+an unparsable value is a start-up error.
+
+### Results
+
+| Scenario | Result |
+|---|---|
+| Baseline, 8192 MiB | idle worker selected (96.5); small worker `InsufficientMemory`; control plane `NoGPUTelemetry` |
+| Cordoned best Node | `Unschedulable`, not fetched; busy worker selected |
+| Temperature limits 40 / 30 °C | `TemperatureExceeded`; at 30 °C no selection, `LimitsExceeded`, exit 1 |
+| Same UUID on two Nodes | Both copies `ConflictingGPUNode` |
+| Free memory series removed | `UnknownMemoryCapacity` with a memory request; eligible without one |
+| Exporter removed | `NoGPUTelemetry` once the Pod is gone |
+| Prometheus unreachable | Every Node `TelemetryFailed`, no selection, exit 1, no error |
+| ServiceAccount with `list nodes` only | Same decision as the baseline |
+| Relabelled `node` label | Correct Node on every series, no `exported_node` |
+| Fetch cost | 3 GPU Nodes, 15 queries, 0.03 s for the whole command |
+
+### Findings for Day 5
+
+| Finding | Effect | Day 5 option |
+|---|---|---|
+| Exporter rollout: old and new Pod series overlap for about 20 s; `FetchNode` reports `duplicate GPU UUID` | Node `TelemetryFailed`, decision moves to another Node, then back | Aggregate by `(node, UUID)` in the query, or keep the newest scrape |
+| Instant queries stamp every reading with the query time | `MaxTelemetryAge` cannot reject a live reading; Prometheus staleness (or the 5-minute lookback) decides instead | Query the scrape time (`timestamp()`) or an `*_over_time` window together with smoothing |
+| All fetches failed is explained as `NoCandidates` | Same summary as an empty cluster; the log line's `nodeStates` tells them apart | Pass snapshot states to the explanation, or keep and document |
+
+### Tests
+
+| Test | Proves |
+|---|---|
+| `TestLoadConfig` | Defaults, every value overridden, memory and node switches, invalid values name their variable |
+| `TestMetricsEndpointWithoutNodeLabel` | Series served with `UUID` only |
+| `TestParseBoolEnv` | Switch parsing (renamed from `TestParseOmitMemoryCapacity`) |
+
+### Verification
+
+```sh
+cd operator
+go test -race -cover ./cmd/...
+bin/golangci-lint run ./cmd/...
+make test
+```
+
+| Check | Result |
+|---|---|
+| `cmd/mock-dcgm-exporter` | Pass, 89.8 % statements (was 67.9 %) |
+| kind scenarios | 10 of 11 as expected; the exporter rollout case is finding 1 |
+| Lint on the exporter | Only the pre-existing unchecked `Fprintln` in `/healthz` |
+| `make test` | Pass |

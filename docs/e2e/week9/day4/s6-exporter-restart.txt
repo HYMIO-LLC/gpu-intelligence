@@ -1,0 +1,60 @@
+t+0s Included hymio-week9-worker
+t+1s Included hymio-week9-worker
+t+2s Included hymio-week9-worker
+t+3s Included hymio-week9-worker
+t+4s Included hymio-week9-worker
+t+5s Included hymio-week9-worker
+t+7s Included hymio-week9-worker
+t+8s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+9s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+10s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+11s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+12s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+13s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+14s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+15s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+16s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+17s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+19s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+20s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+21s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+22s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+23s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+24s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+25s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+26s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+27s TelemetryFailed hymio-week9-worker3 telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: duplicate GPU UUID: GPU-MOCK-hymio-week9-worker
+t+28s Included hymio-week9-worker
+t+29s Included hymio-week9-worker
+t+30s Included hymio-week9-worker
+t+32s Included hymio-week9-worker
+t+33s Included hymio-week9-worker
+t+34s Included hymio-week9-worker
+t+35s Included hymio-week9-worker
+t+36s Included hymio-week9-worker
+t+37s Included hymio-week9-worker
+t+38s Included hymio-week9-worker
+t+39s Included hymio-week9-worker
+t+40s Included hymio-week9-worker
+t+41s Included hymio-week9-worker
+t+42s Included hymio-week9-worker
+t+44s Included hymio-week9-worker
+t+45s Included hymio-week9-worker
+t+46s Included hymio-week9-worker
+t+47s Included hymio-week9-worker
+t+48s Included hymio-week9-worker
+t+49s Included hymio-week9-worker
+t+50s Included hymio-week9-worker
+t+51s Included hymio-week9-worker
+t+52s Included hymio-week9-worker
+t+53s Included hymio-week9-worker
+t+54s Included hymio-week9-worker
+t+56s Included hymio-week9-worker
+t+57s Included hymio-week9-worker
+t+58s Included hymio-week9-worker
+t+59s Included hymio-week9-worker
+t+60s Included hymio-week9-worker
+t+61s Included hymio-week9-worker
+t+62s Included hymio-week9-worker
+t+63s Included hymio-week9-worker
+t+64s Included hymio-week9-worker

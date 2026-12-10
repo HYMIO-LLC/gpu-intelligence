@@ -1,0 +1,34 @@
+# A second exporter on hymio-week9-worker3 that reports the UUID of the
+# GPU on hymio-week9-worker, as a mislabelled or moved exporter would.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mock-dcgm-exporter-conflict
+  namespace: hymio-monitoring
+  labels:
+    app: mock-dcgm-exporter
+    profile: conflict
+spec:
+  nodeName: hymio-week9-worker3
+  containers:
+    - name: exporter
+      image: hymio-mock-dcgm-exporter:week9-day4
+      imagePullPolicy: Never
+      ports:
+        - name: metrics
+          containerPort: 9400
+      env:
+        - name: MOCK_GPU_UUID
+          value: GPU-MOCK-hymio-week9-worker
+        - name: MOCK_OMIT_NODE_LABEL
+          value: "true"
+        - name: MOCK_TEMPERATURE_CELSIUS
+          value: "38"
+        - name: MOCK_UTILIZATION_PERCENT
+          value: "5"
+        - name: MOCK_MEMORY_USED_MIB
+          value: "1024"
+        - name: MOCK_MEMORY_FREE_MIB
+          value: "23040"
+        - name: MOCK_MEMORY_RESERVED_MIB
+          value: "512"

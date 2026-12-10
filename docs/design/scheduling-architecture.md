@@ -1,6 +1,6 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/9 (Week 9 Day 3). Describes what is implemented
+Status as of 12/10 (Week 9 Day 4). Describes what is implemented
 (v0.2, the Week 9 identity rule, the Node snapshot adapter and the
 read-only decision command) and where later weeks plug in.
 
@@ -157,7 +157,7 @@ implementations are still checked.
 | 9 | Node/GPU identity mapping: a UUID on several Nodes is rejected (done, Day 1) | `scheduling`, fixtures |
 | 9 | Node snapshot adapter: read-only Node list, Candidates at a fixed `now` (done, Day 2; no RBAC change); smoothing decided Day 5 | `snapshot` |
 | 9 | Read-only decision command (done, Day 3) | `cmd/scheduling-decision`, `simulation.Explain` |
-| 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
+| 9 | Read-only decision demo in kind, no Pod binding (done, Day 4; `docs/e2e/week9/day4`) | e2e docs, mock exporter |
 | 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |
 
@@ -166,8 +166,11 @@ implementations are still checked.
 | Gap | Owner |
 |---|---|
 | Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 Day 5 smoothing decision or Week 10 current placement |
-| A snapshot costs 5 Prometheus queries per GPU Node, fetched one Node at a time | One query per metric for all Nodes if the Day 3–4 demo shows it matters |
+| A snapshot costs 5 Prometheus queries per GPU Node, fetched one Node at a time | Not needed at demo size (3 GPU Nodes, 0.03 s in kind); revisit with Week 10 benchmarks |
+| An exporter rollout overlaps old and new Pod series for about 20 s; `FetchNode` rejects the Node as a duplicate and the decision moves | Week 9 Day 5 smoothing decision (aggregate by Node and UUID) |
+| Readings carry the query time, so `MaxTelemetryAge` cannot reject a live reading; Prometheus staleness decides | Week 9 Day 5, with the query change |
+| Every fetch failing is explained as `NoCandidates`, like an empty cluster (the log line's `nodeStates` differs) | Week 9 Day 5 review |
 | No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Designed Week 8 Day 5 (claims, leader-serialized ledger); implementation proposed with the Week 10 decision API |
-| The real dcgm-exporter has no `node` label; the identity mapping needs a relabel rule | Week 9 Day 4 kind demo, then a real GPU Node |
+| The real dcgm-exporter has no `node` label; the relabel rule from Pod discovery works in kind (Day 4) | Confirm on a real GPU Node |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |
 | System diagrams in `docs/architecture` predate this subsystem | Update needs a LaTeX toolchain (not installed locally) |

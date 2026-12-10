@@ -1,0 +1,20 @@
+Nodes (4):
+  NODE                       STATE           GPUS  MESSAGE
+  hymio-week9-control-plane  NoGPUTelemetry  0     no GPU samples reported for this Node
+  hymio-week9-worker         Included        1
+  hymio-week9-worker2        Included        1
+  hymio-week9-worker3        Included        1
+
+Evaluated: 2026-12-10T23:34:55Z
+Request:   max 30 °C, max 90 %, max age 2m0s
+
+No eligible GPU: all 3 candidates rejected (TemperatureExceeded 3).
+No-selection cause: LimitsExceeded
+
+Eligible (0):
+
+Rejected (3):
+  NODE                 GPU                           REASON               DETAIL
+  hymio-week9-worker   GPU-MOCK-hymio-week9-worker   TemperatureExceeded  temperature 38 °C exceeds limit 30 °C
+  hymio-week9-worker2  GPU-MOCK-hymio-week9-worker2  TemperatureExceeded  temperature 66 °C exceeds limit 30 °C
+  hymio-week9-worker3  GPU-MOCK-hymio-week9-worker3  TemperatureExceeded  temperature 45 °C exceeds limit 30 °C

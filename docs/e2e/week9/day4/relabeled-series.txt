@@ -1,0 +1,3 @@
+hymio-week9-worker2 GPU-MOCK-hymio-week9-worker2 mock-dcgm-exporter-busy-cb4gf False
+hymio-week9-worker3 GPU-MOCK-hymio-week9-worker3 mock-dcgm-exporter-small-6b5t6 False
+hymio-week9-worker GPU-MOCK-hymio-week9-worker mock-dcgm-exporter-idle-mklzv False

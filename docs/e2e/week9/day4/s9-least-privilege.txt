@@ -1,0 +1,11 @@
+$ kubectl auth can-i <verb> <resource>   (as scheduling-decision-reader)
+list nodes           yes
+get nodes            no
+watch nodes          no
+patch nodes          no
+create pods/binding  no
+list pods            no
+
+$ scheduling-decision -kubeconfig <reader> -memory-request-mib 8192
+{"time":"2026-12-10T15:38:21.819932-08:00","level":"INFO","msg":"GPU scheduling decision","evaluatedAt":"2026-12-10T23:38:21Z","found":true,"candidates":3,"eligible":2,"rejected":1,"reasons":{"InsufficientMemory":1},"scoreTolerance":0,"tieBreakKeySet":false,"memoryRequestMiB":8192,"selectedNode":"hymio-week9-worker","selectedGPU":"GPU-MOCK-hymio-week9-worker","score":96.5,"runnerUpNode":"hymio-week9-worker2","runnerUpGPU":"GPU-MOCK-hymio-week9-worker2","margin":54.5,"topGroup":1,"nodes":4,"nodeStates":{"Included":3,"NoGPUTelemetry":1}}
+exit=0

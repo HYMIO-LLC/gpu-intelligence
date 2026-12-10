@@ -1,0 +1,14 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: hymio-week9
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      hymio.dev/mock-gpu-profile: idle
+  - role: worker
+    labels:
+      hymio.dev/mock-gpu-profile: busy
+  - role: worker
+    labels:
+      hymio.dev/mock-gpu-profile: small

@@ -8,9 +8,14 @@ import (
 	"testing"
 )
 
+const (
+	testNode = "gpu-node-1"
+	testUUID = "GPU-test-001"
+)
+
 func TestMetricsEndpoint(t *testing.T) {
 	handler := metricsHandler(gpuMetrics{
-		Node: "gpu-node-1", UUID: "GPU-test-001",
+		Node: testNode, UUID: testUUID,
 		Temperature: 68, Utilization: 72, MemoryMiB: 4096,
 	})
 
@@ -37,7 +42,7 @@ func TestMetricsEndpoint(t *testing.T) {
 
 func TestMetricsEndpointMemoryCapacity(t *testing.T) {
 	base := gpuMetrics{
-		Node: "gpu-node-1", UUID: "GPU-test-001",
+		Node: testNode, UUID: testUUID,
 		Temperature: 68, Utilization: 72, MemoryMiB: 4096,
 		MemoryFreeMiB: 19968, MemoryReservedMiB: 512,
 	}
@@ -90,7 +95,7 @@ func TestMetricsEndpointMemoryCapacity(t *testing.T) {
 	}
 }
 
-func TestParseOmitMemoryCapacity(t *testing.T) {
+func TestParseBoolEnv(t *testing.T) {
 	tests := []struct {
 		value    string
 		wantOmit bool
@@ -107,13 +112,16 @@ func TestParseOmitMemoryCapacity(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {
-			got, err := parseOmitMemoryCapacity(tt.value)
+			got, err := parseBoolEnv(omitMemoryCapacityEnv, tt.value)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("parseOmitMemoryCapacity(%q) error = %v, wantErr = %v",
+				t.Fatalf("parseBoolEnv(%q) error = %v, wantErr = %v",
 					tt.value, err, tt.wantErr)
 			}
+			if tt.wantErr && !strings.Contains(err.Error(), omitMemoryCapacityEnv) {
+				t.Fatalf("error %q does not name the variable", err)
+			}
 			if got != tt.wantOmit {
-				t.Fatalf("parseOmitMemoryCapacity(%q) = %v, want %v",
+				t.Fatalf("parseBoolEnv(%q) = %v, want %v",
 					tt.value, got, tt.wantOmit)
 			}
 		})
@@ -162,5 +170,89 @@ func TestMetricsEndpointStopsOnWriteError(t *testing.T) {
 
 	if w.writes != 2 {
 		t.Fatalf("writes = %d, want 2 (stop after the first failure)", w.writes)
+	}
+}
+
+func TestMetricsEndpointWithoutNodeLabel(t *testing.T) {
+	rec := httptest.NewRecorder()
+	metricsHandler(gpuMetrics{
+		Node: testNode, UUID: testUUID, Temperature: 68, OmitNodeLabel: true,
+	}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+
+	body := rec.Body.String()
+	if !strings.Contains(body, `DCGM_FI_DEV_GPU_TEMP{UUID="GPU-test-001"} 68`) {
+		t.Errorf("missing series without node label:\n%s", body)
+	}
+	if strings.Contains(body, "node=") {
+		t.Errorf("node label still present:\n%s", body)
+	}
+}
+
+func TestLoadConfig(t *testing.T) {
+	defaults := gpuMetrics{
+		Node: "hymio-dev-control-plane", UUID: "GPU-MOCK-001",
+		Temperature: 68, Utilization: 72, MemoryMiB: 4096,
+		MemoryFreeMiB: 19968, MemoryReservedMiB: 512,
+	}
+
+	tests := []struct {
+		name    string
+		env     map[string]string
+		want    func(m *gpuMetrics)
+		wantErr string
+	}{
+		{name: "defaults", want: func(*gpuMetrics) {}},
+		{
+			name: "every value overridden",
+			env: map[string]string{
+				"MOCK_NODE_NAME":  "kind-worker2",
+				"MOCK_GPU_UUID":   "GPU-MOCK-kind-worker2",
+				temperatureEnv:    "41.5",
+				utilizationEnv:    "0",
+				memoryUsedEnv:     "1024",
+				memoryFreeEnv:     "23040",
+				memoryReservedEnv: "512",
+				omitNodeLabelEnv:  "true",
+			},
+			want: func(m *gpuMetrics) {
+				m.Node, m.UUID = "kind-worker2", "GPU-MOCK-kind-worker2"
+				m.Temperature, m.Utilization = 41.5, 0
+				m.MemoryMiB, m.MemoryFreeMiB, m.MemoryReservedMiB = 1024, 23040, 512
+				m.OmitNodeLabel = true
+			},
+		},
+		{
+			name: "memory capacity omitted",
+			env:  map[string]string{omitMemoryCapacityEnv: "1"},
+			want: func(m *gpuMetrics) { m.OmitMemoryCapacity = true },
+		},
+		{name: "invalid temperature", env: map[string]string{temperatureEnv: "hot"}, wantErr: temperatureEnv},
+		{name: "invalid free memory", env: map[string]string{memoryFreeEnv: "20 GiB"}, wantErr: memoryFreeEnv},
+		{
+			name:    "invalid capacity switch",
+			env:     map[string]string{omitMemoryCapacityEnv: "yes"},
+			wantErr: omitMemoryCapacityEnv,
+		},
+		{name: "invalid node switch", env: map[string]string{omitNodeLabelEnv: "ture"}, wantErr: omitNodeLabelEnv},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := loadConfig(func(key string) string { return tt.env[key] })
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("loadConfig() error = %v, want one naming %s", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := defaults
+			tt.want(&want)
+			if got != want {
+				t.Fatalf("loadConfig() = %+v, want %+v", got, want)
+			}
+		})
 	}
 }

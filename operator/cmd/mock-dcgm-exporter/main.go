@@ -14,6 +14,21 @@ import (
 // memory series, modelling an exporter without those counters.
 const omitMemoryCapacityEnv = "MOCK_OMIT_MEMORY_CAPACITY"
 
+// omitNodeLabelEnv set to true removes the node label, modelling the
+// real dcgm-exporter, which does not add one. Prometheus must then
+// set it with a relabel rule.
+const omitNodeLabelEnv = "MOCK_OMIT_NODE_LABEL"
+
+// valueEnvs name the variables that override the served values. An
+// unset or empty variable keeps the default.
+const (
+	temperatureEnv    = "MOCK_TEMPERATURE_CELSIUS"
+	utilizationEnv    = "MOCK_UTILIZATION_PERCENT"
+	memoryUsedEnv     = "MOCK_MEMORY_USED_MIB"
+	memoryFreeEnv     = "MOCK_MEMORY_FREE_MIB"
+	memoryReservedEnv = "MOCK_MEMORY_RESERVED_MIB"
+)
+
 type gpuMetrics struct {
 	Node              string
 	UUID              string
@@ -25,6 +40,8 @@ type gpuMetrics struct {
 	// OmitMemoryCapacity drops DCGM_FI_DEV_FB_FREE and
 	// DCGM_FI_DEV_FB_RESERVED from /metrics.
 	OmitMemoryCapacity bool
+	// OmitNodeLabel serves the series with the UUID label only.
+	OmitNodeLabel bool
 }
 
 func escapeLabel(s string) string {
@@ -59,10 +76,10 @@ func metricsHandler(m gpuMetrics) http.Handler {
 
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		labels := fmt.Sprintf(
-			`node="%s",UUID="%s"`,
-			escapeLabel(m.Node), escapeLabel(m.UUID),
-		)
+		labels := fmt.Sprintf(`UUID="%s"`, escapeLabel(m.UUID))
+		if !m.OmitNodeLabel {
+			labels = fmt.Sprintf(`node="%s",`, escapeLabel(m.Node)) + labels
+		}
 
 		gauges := []gauge{
 			{"DCGM_FI_DEV_GPU_TEMP", "Mock GPU temperature in Celsius.", m.Temperature},
@@ -88,48 +105,79 @@ func metricsHandler(m gpuMetrics) http.Handler {
 }
 
 func main() {
-	node := os.Getenv("MOCK_NODE_NAME")
-	if node == "" {
-		node = "hymio-dev-control-plane"
-	}
-
-	uuid := os.Getenv("MOCK_GPU_UUID")
-	if uuid == "" {
-		uuid = "GPU-MOCK-001"
-	}
-
-	omitMemoryCapacity, err := parseOmitMemoryCapacity(os.Getenv(omitMemoryCapacityEnv))
+	m, err := loadConfig(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	addr := ":9400"
-	log.Printf("Starting mock DCGM exporter on %s for node %s", addr, node)
-
-	// A 24 GiB GPU: 4096 used + 19968 free + 512 reserved = 24576 MiB.
-	err = http.ListenAndServe(addr, metricsHandler(gpuMetrics{
-		Node:               node,
-		UUID:               uuid,
-		Temperature:        68,
-		Utilization:        72,
-		MemoryMiB:          4096,
-		MemoryFreeMiB:      19968,
-		MemoryReservedMiB:  512,
-		OmitMemoryCapacity: omitMemoryCapacity,
-	}))
-	log.Fatal(err)
+	log.Printf("Starting mock DCGM exporter on %s for node %s, GPU %s", addr, m.Node, m.UUID)
+	log.Fatal(http.ListenAndServe(addr, metricsHandler(m)))
 }
 
-// parseOmitMemoryCapacity reads the omit switch. An empty value means
-// false; anything strconv.ParseBool rejects is an error, so a typo
-// cannot silently change which series are served.
-func parseOmitMemoryCapacity(value string) (bool, error) {
+// loadConfig reads the exporter settings from the environment.
+//
+// The defaults model a 24 GiB GPU: 4096 used + 19968 free + 512
+// reserved = 24576 MiB, at 68 °C and 72 %. A value that does not parse
+// is an error, so a typo cannot silently serve the default.
+func loadConfig(getenv func(string) string) (gpuMetrics, error) {
+	m := gpuMetrics{
+		Node:              getenv("MOCK_NODE_NAME"),
+		UUID:              getenv("MOCK_GPU_UUID"),
+		Temperature:       68,
+		Utilization:       72,
+		MemoryMiB:         4096,
+		MemoryFreeMiB:     19968,
+		MemoryReservedMiB: 512,
+	}
+	if m.Node == "" {
+		m.Node = "hymio-dev-control-plane"
+	}
+	if m.UUID == "" {
+		m.UUID = "GPU-MOCK-001"
+	}
+
+	for _, v := range []struct {
+		env    string
+		target *float64
+	}{
+		{temperatureEnv, &m.Temperature},
+		{utilizationEnv, &m.Utilization},
+		{memoryUsedEnv, &m.MemoryMiB},
+		{memoryFreeEnv, &m.MemoryFreeMiB},
+		{memoryReservedEnv, &m.MemoryReservedMiB},
+	} {
+		value := getenv(v.env)
+		if value == "" {
+			continue
+		}
+		parsed, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return gpuMetrics{}, fmt.Errorf("invalid %s %q: %w", v.env, value, err)
+		}
+		*v.target = parsed
+	}
+
+	var err error
+	if m.OmitMemoryCapacity, err = parseBoolEnv(omitMemoryCapacityEnv, getenv(omitMemoryCapacityEnv)); err != nil {
+		return gpuMetrics{}, err
+	}
+	if m.OmitNodeLabel, err = parseBoolEnv(omitNodeLabelEnv, getenv(omitNodeLabelEnv)); err != nil {
+		return gpuMetrics{}, err
+	}
+	return m, nil
+}
+
+// parseBoolEnv reads an on/off switch. An empty value means false;
+// anything strconv.ParseBool rejects is an error, so a typo cannot
+// silently change which series are served.
+func parseBoolEnv(name, value string) (bool, error) {
 	if value == "" {
 		return false, nil
 	}
-	omit, err := strconv.ParseBool(value)
+	on, err := strconv.ParseBool(value)
 	if err != nil {
-		return false, fmt.Errorf("invalid %s %q: %w", omitMemoryCapacityEnv, value, err)
+		return false, fmt.Errorf("invalid %s %q: %w", name, value, err)
 	}
-	return omit, nil
+	return on, nil
 }

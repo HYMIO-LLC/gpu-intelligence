@@ -1,0 +1,186 @@
+# Three mock GPU profiles, one DaemonSet each, selected by the
+# hymio.dev/mock-gpu-profile Node label from kind-config.yaml. Every GPU
+# is 24576 MiB: used + free + reserved.
+#
+#   profile  Node                 temp  util  used   free   reserved
+#   idle     hymio-week9-worker   38    5     1024   23040  512
+#   busy     hymio-week9-worker2  66    70    12288  11776  512
+#   small    hymio-week9-worker3  45    20    20480  3584   512
+#
+# The control-plane Node has no exporter (a Node without GPUs).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: mock-dcgm-exporter-idle
+  namespace: hymio-monitoring
+spec:
+  selector:
+    matchLabels:
+      app: mock-dcgm-exporter
+      profile: idle
+  template:
+    metadata:
+      labels:
+        app: mock-dcgm-exporter
+        profile: idle
+    spec:
+      nodeSelector:
+        hymio.dev/mock-gpu-profile: idle
+      containers:
+        - name: exporter
+          image: hymio-mock-dcgm-exporter:week9-day4
+          imagePullPolicy: Never
+          ports:
+            - name: metrics
+              containerPort: 9400
+          env:
+            - name: MOCK_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # One physical GPU per Node: the UUID is unique per Node.
+            - name: MOCK_GPU_UUID
+              value: GPU-MOCK-$(MOCK_NODE_NAME)
+            - name: MOCK_OMIT_NODE_LABEL
+              value: "true"
+            - name: MOCK_TEMPERATURE_CELSIUS
+              value: "38"
+            - name: MOCK_UTILIZATION_PERCENT
+              value: "5"
+            - name: MOCK_MEMORY_USED_MIB
+              value: "1024"
+            - name: MOCK_MEMORY_FREE_MIB
+              value: "23040"
+            - name: MOCK_MEMORY_RESERVED_MIB
+              value: "512"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: mock-dcgm-exporter-busy
+  namespace: hymio-monitoring
+spec:
+  selector:
+    matchLabels:
+      app: mock-dcgm-exporter
+      profile: busy
+  template:
+    metadata:
+      labels:
+        app: mock-dcgm-exporter
+        profile: busy
+    spec:
+      nodeSelector:
+        hymio.dev/mock-gpu-profile: busy
+      containers:
+        - name: exporter
+          image: hymio-mock-dcgm-exporter:week9-day4
+          imagePullPolicy: Never
+          ports:
+            - name: metrics
+              containerPort: 9400
+          env:
+            - name: MOCK_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # One physical GPU per Node: the UUID is unique per Node.
+            - name: MOCK_GPU_UUID
+              value: GPU-MOCK-$(MOCK_NODE_NAME)
+            - name: MOCK_OMIT_NODE_LABEL
+              value: "true"
+            - name: MOCK_TEMPERATURE_CELSIUS
+              value: "66"
+            - name: MOCK_UTILIZATION_PERCENT
+              value: "70"
+            - name: MOCK_MEMORY_USED_MIB
+              value: "12288"
+            - name: MOCK_MEMORY_FREE_MIB
+              value: "11776"
+            - name: MOCK_MEMORY_RESERVED_MIB
+              value: "512"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: mock-dcgm-exporter-small
+  namespace: hymio-monitoring
+spec:
+  selector:
+    matchLabels:
+      app: mock-dcgm-exporter
+      profile: small
+  template:
+    metadata:
+      labels:
+        app: mock-dcgm-exporter
+        profile: small
+    spec:
+      nodeSelector:
+        hymio.dev/mock-gpu-profile: small
+      containers:
+        - name: exporter
+          image: hymio-mock-dcgm-exporter:week9-day4
+          imagePullPolicy: Never
+          ports:
+            - name: metrics
+              containerPort: 9400
+          env:
+            - name: MOCK_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # One physical GPU per Node: the UUID is unique per Node.
+            - name: MOCK_GPU_UUID
+              value: GPU-MOCK-$(MOCK_NODE_NAME)
+            - name: MOCK_OMIT_NODE_LABEL
+              value: "true"
+            - name: MOCK_TEMPERATURE_CELSIUS
+              value: "45"
+            - name: MOCK_UTILIZATION_PERCENT
+              value: "20"
+            - name: MOCK_MEMORY_USED_MIB
+              value: "20480"
+            - name: MOCK_MEMORY_FREE_MIB
+              value: "3584"
+            - name: MOCK_MEMORY_RESERVED_MIB
+              value: "512"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi

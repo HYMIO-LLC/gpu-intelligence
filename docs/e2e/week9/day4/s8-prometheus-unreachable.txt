@@ -1,0 +1,16 @@
+Nodes (4):
+  NODE                       STATE            GPUS  MESSAGE
+  hymio-week9-control-plane  TelemetryFailed  0     telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: Prometheus request failed: Get "http://127.0.0.1:1/api/v1/query?query=DCGM_FI_DEV_GPU_TEMP": dial tcp 127.0.0.1:1: connect: connection refused
+  hymio-week9-worker         TelemetryFailed  0     telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: Prometheus request failed: Get "http://127.0.0.1:1/api/v1/query?query=DCGM_FI_DEV_GPU_TEMP": dial tcp 127.0.0.1:1: connect: connection refused
+  hymio-week9-worker2        TelemetryFailed  0     telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: Prometheus request failed: Get "http://127.0.0.1:1/api/v1/query?query=DCGM_FI_DEV_GPU_TEMP": dial tcp 127.0.0.1:1: connect: connection refused
+  hymio-week9-worker3        TelemetryFailed  0     telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: Prometheus request failed: Get "http://127.0.0.1:1/api/v1/query?query=DCGM_FI_DEV_GPU_TEMP": dial tcp 127.0.0.1:1: connect: connection refused
+
+Evaluated: 2026-12-10T23:38:07Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+No eligible GPU: there are no candidates.
+No-selection cause: NoCandidates
+
+Eligible (0):
+
+Rejected (0):

@@ -1,0 +1,20 @@
+Nodes (4):
+  NODE                       STATE           GPUS  MESSAGE
+  hymio-week9-control-plane  NoGPUTelemetry  0     no GPU samples reported for this Node
+  hymio-week9-worker         Included        1
+  hymio-week9-worker2        Included        1
+  hymio-week9-worker3        Included        1
+
+Evaluated: 2026-12-10T23:34:49Z
+Request:   max 80 °C, max 90 %, max age 2m0s, memory 8192 MiB
+
+Selected hymio-week9-worker/GPU-MOCK-hymio-week9-worker with score 96.500; 2 of 3 candidates eligible, 1 rejected. It leads hymio-week9-worker2/GPU-MOCK-hymio-week9-worker2 (42.000) by 54.500.
+
+Eligible (2):
+  RANK  NODE                 GPU                           SCORE   TEMP °C  UTIL %  FREE MiB  NOTE
+  1     hymio-week9-worker   GPU-MOCK-hymio-week9-worker   96.500  38       5       23040     selected
+  2     hymio-week9-worker2  GPU-MOCK-hymio-week9-worker2  42.000  66       70      11776
+
+Rejected (1):
+  NODE                 GPU                           REASON              DETAIL
+  hymio-week9-worker3  GPU-MOCK-hymio-week9-worker3  InsufficientMemory  free memory 3584 MiB below request 8192 MiB (total 24576 MiB)
