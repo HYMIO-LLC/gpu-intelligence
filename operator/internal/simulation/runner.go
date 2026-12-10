@@ -86,26 +86,44 @@ type Expectation struct {
 // disagrees with the engine's Decision, Run returns an error rather
 // than an explanation that does not match the real result.
 func Run(f Fixture, engine scheduling.Engine) (Report, error) {
-	candidates := f.Candidates()
-	req := f.SchedulingRequest()
+	r, err := Explain(f.Name, f.Candidates(), f.SchedulingRequest(), f.EvaluatedAt, engine)
+	if err != nil {
+		return Report{}, err
+	}
+	r.Expectation = f.check(r)
+	return r, nil
+}
 
-	decision, err := engine.Select(candidates, req, f.EvaluatedAt)
+// Explain evaluates candidates with engine at now and explains the
+// decision, the same way Run does for a fixture. name labels the
+// report and may be empty, for example for a live snapshot.
+//
+// The report has no expectations: Expectation keeps its zero value,
+// so callers outside fixtures must not read Expectation.Passed.
+func Explain(
+	name string,
+	candidates []scheduling.Candidate,
+	req scheduling.Request,
+	now time.Time,
+	engine scheduling.Engine,
+) (Report, error) {
+	decision, err := engine.Select(candidates, req, now)
 	if err != nil {
 		return Report{}, fmt.Errorf("select failed: %w", err)
 	}
-	filtered, err := scheduling.Filter(candidates, req, f.EvaluatedAt)
+	filtered, err := scheduling.Filter(candidates, req, now)
 	if err != nil {
 		return Report{}, fmt.Errorf("filter failed: %w", err)
 	}
 
 	r := Report{
-		Fixture:     f.Name,
-		EvaluatedAt: f.EvaluatedAt,
-		Request:     f.Request,
+		Fixture:     name,
+		EvaluatedAt: now,
+		Request:     RequestFrom(req),
 		Candidates:  len(candidates),
 		Found:       decision.Found,
 		Ranking:     rankGPUs(filtered.Eligible, req),
-		Rejected:    explainRejections(decision.Rejections, candidates, req, f.EvaluatedAt),
+		Rejected:    explainRejections(decision.Rejections, candidates, req, now),
 		Reasons:     map[string]int{},
 	}
 	for _, rej := range r.Rejected {
@@ -121,7 +139,6 @@ func Run(f Fixture, engine scheduling.Engine) (Report, error) {
 		r.NoSelectionCause = noSelectionCause(r.Candidates, r.Reasons)
 	}
 	r.Summary = summarize(r)
-	r.Expectation = f.check(r)
 	return r, nil
 }
 
@@ -193,7 +210,7 @@ func checkConsistent(
 func summarize(r Report) string {
 	if !r.Found {
 		if r.Candidates == 0 {
-			return "No eligible GPU: the fixture has no candidates."
+			return "No eligible GPU: there are no candidates."
 		}
 		return fmt.Sprintf(
 			"No eligible GPU: all %d candidates rejected (%s).",

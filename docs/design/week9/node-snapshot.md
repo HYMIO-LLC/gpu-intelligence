@@ -6,7 +6,7 @@
 |---|---|---|
 | 1 | 12/7 | Node/GPU identity mapping: a GPU UUID belongs to one Node; padded identity rejected |
 | 2 | 12/8 | Node snapshot adapter: read-only Node list and telemetry to Candidates at a fixed `now` |
-| 3 | 12/9 | Read-only decision command: Node list, Prometheus, snapshot, engine, one log line (planned) |
+| 3 | 12/9 | Read-only decision command: Node list, Prometheus, snapshot, engine, one log line |
 | 4 | 12/10 | kind demo with the mock exporter, including the free and reserved memory series (planned) |
 | 5 | 12/11 | Smoothing decision, review and regression (planned) |
 
@@ -273,3 +273,140 @@ make test
 | Lint on the new package | 0 issues |
 | `make test` | Pass |
 | Full lint list, no per-linter cap | 92, same as the end of Week 8; none in Week 9 code (`make lint` still fails on the pre-existing issues) |
+
+## Day 3 — Read-Only Decision Command
+
+Goal: run the whole pipeline against a live cluster in one command,
+without writing to it: list Nodes, build a snapshot from Prometheus,
+run the engine at `TakenAt` and print one decision log line. This is
+the tool for the Day 4 kind demo.
+
+### Command
+
+New command `cmd/scheduling-decision`:
+
+```sh
+go run ./cmd/scheduling-decision -prometheus-url http://localhost:9090
+go run ./cmd/scheduling-decision -format text -memory-request-mib 8192
+go run ./cmd/scheduling-decision -context kind-hymio-dev -format json
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-prometheus-url` | `$PROMETHEUS_URL` | Required, same variable as the manager |
+| `-kubeconfig`, `-context` | kubectl rules | `KUBECONFIG`, `~/.kube/config` or in-cluster |
+| `-max-temperature-celsius` | 80 | `Request.MaxTemperatureCelsius` |
+| `-max-utilization-percent` | 90 | `Request.MaxUtilizationPercent` |
+| `-max-telemetry-age` | 2m | `Request.MaxTelemetryAge` |
+| `-memory-request-mib` | 0 | `Request.MemoryRequestMiB`; 0 skips the memory check |
+| `-tie-break-key`, `-score-tolerance` | empty, 0 | As in v0.2; a tolerance needs a key |
+| `-timeout` | 1m | One budget for the Node list and every fetch |
+| `-format` | `log` | `log`, `json` or `text` |
+
+Defaults match the fixtures (80 °C, 90 %, 2 m).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | A GPU was selected |
+| 1 | No GPU is eligible (`Found=false`); the output still explains why |
+| 2 | Usage error, invalid request, kubeconfig or Node list failure, snapshot error |
+
+`Found=false` is not an error of the engine, but it gets its own exit
+code so that a script can tell it apart from a selection.
+
+### Pipeline
+
+```
+flags ──► Request.Validate ──► invalid: exit 2, no API call
+             │
+             ▼
+   Node list (GET /api/v1/nodes, pages of 500)
+             │
+             ▼
+   snapshot.Build (Prometheus client, 5 s per Node)
+             │  Candidates, Nodes, TakenAt
+             ▼
+   simulation.Explain(candidates, request, TakenAt, engine)
+             │
+             ▼
+   log line | JSON | text
+```
+
+The request is validated before the kubeconfig is read, so a bad flag
+never reaches the cluster or Prometheus.
+
+### Read-Only Guarantee
+
+| Item | How |
+|---|---|
+| Kubernetes | The only call is a Node list. `TestKubernetesListerIsReadOnly` runs the command through a real kubeconfig against a fake API server and asserts the request log is exactly `GET /api/v1/nodes` |
+| Permissions | get/list on Nodes, already granted to the manager; for a person, the kubeconfig user's own rights. No RBAC change |
+| Prometheus | Instant queries only, through the existing client |
+| Image | Not built into the manager image (the Dockerfile builds `cmd/main.go` only) |
+
+### Explanation Reuse
+
+`simulation.Run` was split so that live decisions are explained by the
+same code as fixtures:
+
+| Function | Change |
+|---|---|
+| `simulation.Explain(name, candidates, request, now, engine)` | New. Select, Filter, Rank, consistency check, summary; no expectations |
+| `simulation.Run(fixture, engine)` | Now `Explain` plus the expectation check; output unchanged |
+| `simulation.RequestFrom(scheduling.Request)` | New. Report form of a request |
+| `simulation.WriteDecisionText` | New. Text report without the fixture name and the expectations block |
+| `Report.LogValues()` | The `fixture` key is omitted when the report has no name |
+| Empty-cluster summary | "the fixture has no candidates" → "there are no candidates" (golden updated) |
+
+`snapshot.NodeStatus` gained JSON tags (`name`, `state`, `gpus`,
+`message`) for the JSON output.
+
+### Log Line
+
+One JSON line through `log/slog`, message `GPU scheduling decision`:
+the simulation decision fields (without `fixture`) plus two snapshot
+keys.
+
+| Key | Content |
+|---|---|
+| `evaluatedAt` | `TakenAt` |
+| `nodes` | Number of listed Nodes |
+| `nodeStates` | Nodes per snapshot state, for example `{"Included":2,"NoGPUTelemetry":1,"Unschedulable":1}` |
+| Others | As the Week 7 decision log: counts, reasons, selection, runner-up, margin, request flags |
+
+The key set stays bounded: at most six states, never one key per Node
+or GPU. Per-Node messages (fetch errors, cordoned) are in the JSON and
+text outputs only.
+
+### Tests
+
+| Test | Proves |
+|---|---|
+| `TestRunLogLine` | One JSON line; cordoned best GPU skipped, memory-short GPU rejected, control plane `NoGPUTelemetry`; `nodeStates` counts; no `fixture` key |
+| `TestRunNoEligibleGPU` | Prometheus 503 (`TelemetryFailed`, `NoCandidates`) and every GPU over the limits (`LimitsExceeded`) exit 1 with an explanation |
+| `TestRunJSON`, `TestRunText` | Node order, selection, request; no expectations or fixture name; no trailing spaces |
+| `TestRunUsageErrors` | Help, unknown flag, missing URL, format, extra argument, zero timeout, invalid request: exit 2 and the Node list is never called |
+| `TestRunPrometheusURLFromEnv` | `PROMETHEUS_URL` is used when the flag is absent |
+| `TestRunFailures` | Client setup, Node list, duplicate Node names, canceled context: exit 2 and no partial decision |
+| `TestListNodesPages` | Continue tokens followed with limit 500; only `list nodes` calls |
+| `TestKubernetesListerIsReadOnly`, `TestKubernetesListerErrors` | Real kubeconfig path; missing file and unknown context fail |
+| `TestExplainMatchesRun` | For all 16 fixtures, `Explain` equals the `Run` report without expectations |
+| `TestRequestFromRoundTrip`, `TestLogValuesWithoutName`, `TestWriteDecisionText` | Conversions and output variants |
+
+### Verification (in `operator/`)
+
+```sh
+go test -race -cover ./cmd/scheduling-decision/... ./internal/simulation/... ./internal/snapshot/...
+bin/golangci-lint run ./cmd/scheduling-decision/... ./internal/simulation/... ./internal/snapshot/...
+make test
+```
+
+| Check | Result |
+|---|---|
+| `cmd/scheduling-decision` | Pass, 94.0 % statements (the uncovered lines are `main` and write errors) |
+| `internal/simulation` | Pass, 98.8 % statements |
+| `internal/snapshot` | Pass, 100 % statements |
+| Race detector | Clean |
+| Lint on changed packages | 0 issues |
+| `make test` | Pass |
+| Full lint list, no per-linter cap | 92, unchanged; none in Week 9 code |

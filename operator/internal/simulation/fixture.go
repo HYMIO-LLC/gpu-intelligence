@@ -329,6 +329,18 @@ func (o Outcome) validate(
 	return nil
 }
 
+// RequestFrom converts a scheduling request into its report form.
+func RequestFrom(req scheduling.Request) Request {
+	return Request{
+		MaxTemperatureCelsius: req.MaxTemperatureCelsius,
+		MaxUtilizationPercent: req.MaxUtilizationPercent,
+		MaxTelemetryAge:       Duration(req.MaxTelemetryAge),
+		TieBreakKey:           req.TieBreakKey,
+		ScoreTolerance:        req.ScoreTolerance,
+		MemoryRequestMiB:      req.MemoryRequestMiB,
+	}
+}
+
 // SchedulingRequest converts the fixture request.
 func (f Fixture) SchedulingRequest() scheduling.Request {
 	return scheduling.Request{

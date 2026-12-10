@@ -42,16 +42,16 @@ const (
 
 // NodeStatus explains one Node of the input list.
 type NodeStatus struct {
-	Name  string
-	State NodeState
+	Name  string    `json:"name"`
+	State NodeState `json:"state"`
 
 	// GPUs is the number of samples taken from the Node. It is non-zero
 	// only for NodeIncluded.
-	GPUs int
+	GPUs int `json:"gpus"`
 
 	// Message describes the state for people, for example the
 	// telemetry error. It is empty for NodeIncluded.
-	Message string
+	Message string `json:"message,omitempty"`
 }
 
 // Snapshot is a set of candidates and the time to evaluate them at.

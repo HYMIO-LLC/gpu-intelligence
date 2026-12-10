@@ -1,8 +1,8 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/8 (Week 9 Day 2). Describes what is implemented
-(v0.2, the Week 9 identity rule and the Node snapshot adapter) and
-where later weeks plug in.
+Status as of 12/9 (Week 9 Day 3). Describes what is implemented
+(v0.2, the Week 9 identity rule, the Node snapshot adapter and the
+read-only decision command) and where later weeks plug in.
 
 Related documents:
 
@@ -13,7 +13,7 @@ Related documents:
 | `docs/design/week7/simulation-fixtures.md` | Fixtures, runner, conflict policy, decision log, bias review |
 | `docs/design/week7/scheduling-v0.2-design.md` | v0.2 scoring and tie-break contract, validation results |
 | `docs/design/week8/capacity-model.md` | Week 8 log: v0.2 implementation, capacity model |
-| `docs/design/week9/node-snapshot.md` | Week 9 log: Node/GPU identity, Node snapshot |
+| `docs/design/week9/node-snapshot.md` | Week 9 log: Node/GPU identity, Node snapshot, decision command |
 | `docs/architecture/*` | System diagrams (Oct). They do not yet show the scheduling subsystem |
 
 ## Purpose
@@ -26,8 +26,8 @@ reserves GPUs or modifies Kubernetes objects.
 
 ```
                  ┌────────────────────────────────────────────┐
- Week 9/10       │ Decision command / API           (planned) │
- (planned)       │ lists Nodes, builds Request                │
+ Week 9          │ cmd/scheduling-decision (read-only)        │
+ (API: Week 10)  │ lists Nodes, builds Request, explains      │
                  └───────────────┬────────────────────────────┘
                                  │ []corev1.Node
                  ┌───────────────▼────────────────────────────┐
@@ -57,7 +57,9 @@ reserves GPUs or modifies Kubernetes objects.
 Dependency rule: arrows point down only. `scheduling` imports
 `telemetry` only; `simulation` imports `scheduling` and `telemetry`;
 `snapshot` imports `scheduling`, `telemetry` and the `corev1` types.
-Nothing here imports controller-runtime or the Kubernetes client.
+No `internal` package imports controller-runtime or the Kubernetes
+client; only `cmd/scheduling-decision` uses client-go, for the Node
+list.
 This keeps the decision logic testable without a cluster.
 
 | Package | Responsibility | Must not |
@@ -67,6 +69,7 @@ This keeps the decision logic testable without a cluster.
 | `internal/simulation` | Load fixtures, run the engine, explain decisions, check expectations, decision log fields | Be imported by the manager; invent capacity numbers |
 | `internal/snapshot` | Decide which listed Nodes can receive workloads, fetch their telemetry, return candidates and the time to evaluate them at | List or modify Kubernetes objects; filter or repair samples; return a partial snapshot after `ctx` ends |
 | `cmd/scheduling-sim` | CLI around `simulation` | Contact Kubernetes or Prometheus; ship in the manager image |
+| `cmd/scheduling-decision` | Live decision: Node list, snapshot, `simulation.Explain`, log/JSON/text output | Call the API for anything but a Node list; reserve, bind or write; ship in the manager image |
 
 ## Decision Pipeline
 
@@ -114,7 +117,8 @@ These held in v0.1 and hold in v0.2:
 
 ## Explanation Layer
 
-`simulation.Run` turns a Decision into a `Report`:
+`simulation.Explain` turns a Decision into a `Report`; `simulation.Run`
+adds the fixture expectations to it:
 
 | Output | Content |
 |---|---|
@@ -123,7 +127,7 @@ These held in v0.1 and hold in v0.2:
 | Summary | One sentence: winner and margin or tie, or no-selection reason counts |
 | No-selection cause | `NoCandidates`, `TelemetryUnavailable` (includes `UnknownMemoryCapacity`), `LimitsExceeded` (includes `InsufficientMemory`), `Mixed` |
 | Expectation | Comparison with the fixture's expected outcome |
-| `LogValues()` | One bounded structured log line per decision (≤ 17 keys, including `memoryRequestMiB`); the tie-break key and per-GPU memory are not logged |
+| `LogValues()` | One bounded structured log line per decision (≤ 17 keys, including `memoryRequestMiB`; `fixture` omitted for live decisions); the tie-break key and per-GPU memory are not logged |
 
 The runner builds its ranking with `scheduling.Rank` and refuses to
 explain a decision that disagrees with it, so other `Engine`
@@ -140,6 +144,7 @@ implementations are still checked.
 | Order and conflicts | `permutation_test.go` | Report-level order independence, 40,320 exhaustive orders |
 | Bias and stability | `analysis_test.go` | Fairness and flapping with and without key, tolerance sweep; numbers pinned in a golden file |
 | CLI | `cmd/scheduling-sim` | Exit codes and output formats |
+| Decision command | `cmd/scheduling-decision` | Exit codes, outputs, request checked before any call, only `GET /api/v1/nodes` through a real kubeconfig |
 | Snapshot | `snapshot/*_test.go` | Node rules, fail-closed fetches, order independence, clock read after fetches; real Prometheus client against a test server through to `Select` |
 
 ## Roadmap Integration
@@ -151,6 +156,7 @@ implementations are still checked.
 | 8 | Reservation and double-allocation design (document only; proposed Day 5, see `week8/capacity-model.md`) | design |
 | 9 | Node/GPU identity mapping: a UUID on several Nodes is rejected (done, Day 1) | `scheduling`, fixtures |
 | 9 | Node snapshot adapter: read-only Node list, Candidates at a fixed `now` (done, Day 2; no RBAC change); smoothing decided Day 5 | `snapshot` |
+| 9 | Read-only decision command (done, Day 3) | `cmd/scheduling-decision`, `simulation.Explain` |
 | 9 | Read-only decision demo in kind, no Pod binding | e2e docs |
 | 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |

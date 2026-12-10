@@ -27,9 +27,22 @@ func WriteJSON(w io.Writer, r Report) error {
 // WriteText writes a human-readable report. The output depends only on
 // the report, so it is stable enough for golden files.
 func WriteText(w io.Writer, r Report) error {
+	return writeText(w, r, true)
+}
+
+// WriteDecisionText writes the report like WriteText but without the
+// fixture name and the expectations, for decisions that do not come
+// from a fixture.
+func WriteDecisionText(w io.Writer, r Report) error {
+	return writeText(w, r, false)
+}
+
+func writeText(w io.Writer, r Report, fixture bool) error {
 	var b bytes.Buffer
 
-	fmt.Fprintf(&b, "Fixture:   %s\n", r.Fixture)
+	if fixture {
+		fmt.Fprintf(&b, "Fixture:   %s\n", r.Fixture)
+	}
 	fmt.Fprintf(&b, "Evaluated: %s\n", r.EvaluatedAt.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "Request:   max %g °C, max %g %%, max age %v",
 		r.Request.MaxTemperatureCelsius,
@@ -94,17 +107,23 @@ func WriteText(w io.Writer, r Report) error {
 		}
 	}
 
-	if r.Expectation.Passed {
-		fmt.Fprintf(&b, "\nExpectations: PASS\n")
-	} else {
-		fmt.Fprintf(&b, "\nExpectations: FAIL (%d)\n", len(r.Expectation.Mismatches))
-		for _, m := range r.Expectation.Mismatches {
-			fmt.Fprintf(&b, "  - %s\n", m)
-		}
+	if fixture {
+		writeExpectation(&b, r.Expectation)
 	}
 
 	_, err := w.Write(trimTrailingSpace(b.Bytes()))
 	return err
+}
+
+func writeExpectation(b *bytes.Buffer, e Expectation) {
+	if e.Passed {
+		fmt.Fprintf(b, "\nExpectations: PASS\n")
+		return
+	}
+	fmt.Fprintf(b, "\nExpectations: FAIL (%d)\n", len(e.Mismatches))
+	for _, m := range e.Mismatches {
+		fmt.Fprintf(b, "  - %s\n", m)
+	}
 }
 
 // trimTrailingSpace removes the padding tabwriter leaves after an
