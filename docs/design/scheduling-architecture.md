@@ -1,8 +1,9 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/10 (Week 9 Day 4). Describes what is implemented
+Status as of 12/12 (Week 9 Day 5). Describes what is implemented
 (v0.2, the Week 9 identity rule, the Node snapshot adapter and the
-read-only decision command) and where later weeks plug in.
+read-only decision command), the proposed smoothing change, and where
+later weeks plug in.
 
 Related documents:
 
@@ -13,7 +14,7 @@ Related documents:
 | `docs/design/week7/simulation-fixtures.md` | Fixtures, runner, conflict policy, decision log, bias review |
 | `docs/design/week7/scheduling-v0.2-design.md` | v0.2 scoring and tie-break contract, validation results |
 | `docs/design/week8/capacity-model.md` | Week 8 log: v0.2 implementation, capacity model |
-| `docs/design/week9/node-snapshot.md` | Week 9 log: Node/GPU identity, Node snapshot, decision command |
+| `docs/design/week9/node-snapshot.md` | Week 9 log: Node/GPU identity, Node snapshot, decision command, smoothing proposal |
 | `docs/architecture/*` | System diagrams (Oct). They do not yet show the scheduling subsystem |
 
 ## Purpose
@@ -158,18 +159,19 @@ implementations are still checked.
 | 9 | Node snapshot adapter: read-only Node list, Candidates at a fixed `now` (done, Day 2; no RBAC change); smoothing decided Day 5 | `snapshot` |
 | 9 | Read-only decision command (done, Day 3) | `cmd/scheduling-decision`, `simulation.Explain` |
 | 9 | Read-only decision demo in kind, no Pod binding (done, Day 4; `docs/e2e/week9/day4`) | e2e docs, mock exporter |
-| 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
+| 9 | Smoothing: 1 m window for temperature and utilization, conservative memory, scrape-time `ObservedAt`, opt-in per client (proposed Day 5, see `week9/node-snapshot.md`) | design |
+| 10 | Smoothing and query change if approved, decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |
 
 ## Known Gaps
 
 | Gap | Owner |
 |---|---|
-| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Week 9 Day 5 smoothing decision or Week 10 current placement |
+| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Smoothing proposed Week 9 Day 5 (a 1 m window gives 3.1–6.2 %); implementation Week 10 |
 | A snapshot costs 5 Prometheus queries per GPU Node, fetched one Node at a time | Not needed at demo size (3 GPU Nodes, 0.03 s in kind); revisit with Week 10 benchmarks |
-| An exporter rollout overlaps old and new Pod series for about 20 s; `FetchNode` rejects the Node as a duplicate and the decision moves | Week 9 Day 5 smoothing decision (aggregate by Node and UUID) |
-| Readings carry the query time, so `MaxTelemetryAge` cannot reject a live reading; Prometheus staleness decides | Week 9 Day 5, with the query change |
-| Every fetch failing is explained as `NoCandidates`, like an empty cluster (the log line's `nodeStates` differs) | Week 9 Day 5 review |
+| An exporter rollout overlaps old and new Pod series for about 20 s; `FetchNode` rejects the Node as a duplicate and the decision moves | Grouping by `(node, UUID)` in the Week 9 Day 5 proposal; implementation Week 10 |
+| Readings carry the query time, so `MaxTelemetryAge` cannot reject a live reading; Prometheus staleness decides | `ObservedAt` from `timestamp()` in the Week 9 Day 5 proposal (checked in kind); implementation Week 10 |
+| Every fetch failing is explained as `NoCandidates`, like an empty cluster (the log line's `nodeStates` differs) | `TelemetryUnavailable` when a Node fetch failed, Week 9 Day 5 proposal; implementation Week 10 |
 | No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Designed Week 8 Day 5 (claims, leader-serialized ledger); implementation proposed with the Week 10 decision API |
 | The real dcgm-exporter has no `node` label; the relabel rule from Pod discovery works in kind (Day 4) | Confirm on a real GPU Node |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |

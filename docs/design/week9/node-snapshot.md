@@ -8,7 +8,7 @@
 | 2 | 12/8 | Node snapshot adapter: read-only Node list and telemetry to Candidates at a fixed `now` |
 | 3 | 12/9 | Read-only decision command: Node list, Prometheus, snapshot, engine, one log line |
 | 4 | 12/10 | kind demo with the mock exporter, including the free and reserved memory series |
-| 5 | 12/11 | Smoothing decision, review and regression (planned) |
+| 5 | 12/12 | Smoothing decision (proposed), review and regression |
 
 ## Day 1 — Node/GPU Identity Mapping
 
@@ -479,3 +479,150 @@ make test
 | kind scenarios | 10 of 11 as expected; the exporter rollout case is finding 1 |
 | Lint on the exporter | Only the pre-existing unchecked `Fprintln` in `/healthz` |
 | `make test` | Pass |
+
+## Day 5 — Smoothing Decision (Proposed)
+
+Status: **proposed 12/12, not implemented.** It changes the queries
+of the shared telemetry client, so it waits for review like v0.2 and
+the reservation design. Planned for Week 10 together with the decision
+API.
+
+Goal: decide how readings are smoothed, and settle the three Day 4
+findings that depend on the query (exporter rollout, query-time
+stamps, all fetches failed).
+
+### Measurement
+
+`TestSmoothingReport` (golden `simulation/testdata/reports/smoothing.txt`)
+averages each GPU over the last N scrapes and counts winner changes
+between two decisions one scrape apart. It reuses the Week 7 clusters
+and noise (utilization ±2, temperature ±1 °C) under two models:
+*drift* (each scrape moves from the previous one, as in the bias
+report) and *noise* (each scrape scatters around a fixed value). Real
+data lies between the two.
+
+Busy clusters, GPU winner changes (v0.1 unsmoothed: 8.4 %):
+
+| Request | Model | N=1 | N=2 | N=4 (1 m) | N=6 (1.5 m) |
+|---|---|---|---|---|---|
+| No key | drift | 12.0 % | 8.0 % | 5.8 % | 4.5 % |
+| No key | noise | 12.0 % | 5.7 % | 3.0 % | 2.0 % |
+| Key, tolerance 0 | drift | 12.2 % | 8.0 % | 6.2 % | 4.3 % |
+| Key, tolerance 0 | noise | 12.2 % | 5.5 % | 3.1 % | 1.8 % |
+
+N=1 differs slightly from the bias report (11.6 / 11.8 %) because the
+analysis draws its own random stream.
+
+Idle clusters change little (40 % → 33–38 % without tolerance): idle
+GPUs tie, and averaging cannot break a tie the way a tolerance with a
+key does. With key and tolerance 2, drift raises idle flips from 0 to
+4–8 %: a longer window lets GPUs drift further apart than the 2-point
+group. Tolerance stays the fix for idle clusters, and smoothing the fix
+for busy ones.
+
+Cost, the lag: an idle GPU at 40 °C that goes to 100 % utilization
+stays eligible for N−1 scrapes (0 s, 15 s, 45 s, 75 s). The decision
+then steers new work onto a GPU that has just become busy. This is the
+same window as the missing reservation (a second decision before the
+next scrape), which the Week 8 Day 5 claims design covers.
+
+`TestSmoothingReducesBusyFlips` pins the basis: a longer window never
+flips more, and N=4 brings v0.2 below the v0.1 rate under both models.
+N=4 halves the unsmoothed rate only under the noise model.
+
+### Prometheus Behaviour (kind)
+
+Checked against the Day 4 cluster; record in
+`docs/e2e/week9/day5/smoothing-queries.txt`.
+
+| Query | Result |
+|---|---|
+| `DCGM_FI_DEV_GPU_TEMP` (current) | Every value is stamped with the query time |
+| `timestamp(DCGM_FI_DEV_GPU_TEMP)` | The scrape time of the latest sample (2–14 s old at a 15 s scrape) |
+| `avg by (node, UUID) (avg_over_time(DCGM_FI_DEV_GPU_UTIL[1m]))` | One series per GPU, `node` label kept |
+| Exporter removed, instant series | Gone between 20 s and 40 s |
+| Exporter removed, `avg_over_time[1m]` | Still present at 40 s, gone by 65 s |
+| Exporter removed, `timestamp()` | Disappears with the instant series |
+
+A windowed query alone would keep a removed GPU for up to one window
+longer than today. The smoothed value must therefore be gated on the
+latest sample.
+
+### Proposal
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | Temperature and utilization: `avg by (node, UUID) (avg_over_time(M[1m]))` | N=4 at a 15 s scrape: busy flips below v0.1 under both models; lag 45 s |
+| 2 | Free memory: `min by (node, UUID) (min_over_time(M[1m]))`; used and reserved: `max … max_over_time` | Admission must not see more free memory than any recent scrape showed (fail closed). Averaging free memory would hide a fresh allocation |
+| 3 | `ObservedAt` = `max by (node, UUID) (timestamp(M))`; a value without a timestamp series is dropped | Closes the Day 4 query-time finding: `MaxTelemetryAge` checks the scrape time again, and a removed exporter disappears as fast as today |
+| 4 | Grouping by `(node, UUID)` merges series of one GPU on one Node | Closes the Day 4 rollout finding: old and new exporter Pods report the same GPU and no longer fail the Node. A UUID on two Nodes stays two series, so `ConflictingGPUNode` is unaffected |
+| 5 | Opt-in: `PrometheusClient.Window` (zero = today's instant queries). The decision command sets 1 m, the GPUHealthPolicy controller keeps 0 | The controller uses the same `FetchNode` for health and alerts; averaging would delay an overheat condition by up to a minute |
+| 6 | Window is a command flag `-telemetry-window` (default 1m) and must be less than `MaxTelemetryAge` | One window per decision; a window longer than the age limit would mix in readings the request rejects |
+| 7 | All fetches failed: when there are no candidates and at least one Node is `TelemetryFailed`, the cause is `TelemetryUnavailable`, not `NoCandidates` | Closes the third Day 4 finding; an empty cluster keeps `NoCandidates` |
+
+Not chosen:
+
+| Option | Why not |
+|---|---|
+| Smooth in the engine (state across decisions) | The engine is stateless by contract; state belongs to the Week 10 current placement option |
+| `max_over_time` for temperature (fail closed on the limit) | Costs a second temperature reading in the Sample model; the health policy already alerts on overheating. Open question 2 |
+| Exponential weighting | PromQL's `double_exponential_smoothing` is experimental and models a trend; a plain 1 m mean is enough to reach the target |
+| Larger tolerance instead | Week 8 showed tolerance does not fix busy flapping (11.8 % → 9.6 % at 3 points) |
+
+Query cost: decision 3 adds one `timestamp()` query per metric, 10 per
+Node instead of 5 (30 for the Day 4 demo). One query per metric for
+all Nodes (the Day 2 fetch-cost fix) brings it to 10 per snapshot and
+fits the same change.
+
+### Open Questions
+
+1. Accept a 1 m default window, or start at 30 s (N=2: busy 8.0 / 5.5 %,
+   lag 15 s)?
+2. Temperature limit on the averaged value, or on `max_over_time` as a
+   separate reading?
+3. Implement decisions 1–7 in Week 10 Day 1, before the decision API,
+   or with it?
+
+### Tests (Day 5)
+
+| Test | Proves |
+|---|---|
+| `TestSmoothingReport` | Flip rates per window, model and request; lag per window; golden file |
+| `TestSmoothingReducesBusyFlips` | Monotonic in the window; N=4 below the v0.1 busy rate under both models |
+
+## Week 9 Review (Day 5)
+
+Delivered:
+
+| Day | Commit | Content |
+|---|---|---|
+| 1 (12/8) | `991419d` | Node/GPU identity: `ConflictingGPUNode`, padded identity rejected |
+| 2 (12/8) | `b2a8d53` | Node snapshot adapter `internal/snapshot` |
+| 3 (12/10) | `c3d0960` | Read-only decision command, `simulation.Explain` |
+| 4 (12/10) | `9ba1d5b` | kind demo, configurable mock exporter, relabelled `node` label |
+| 5 (12/12) | this commit | Smoothing measurement and proposal, review, regression |
+
+Regression (in `operator/`, 12/12):
+
+| Check | Result |
+|---|---|
+| `make test` | Pass (controller 86.5 %, scheduling 100 %, simulation 98.8 %, snapshot 100 %, telemetry 91.6 %, mock exporter 89.8 %, scheduling-sim 89.4 %, scheduling-decision 94.0 %) |
+| `go test -race -count=1 ./internal/... ./cmd/...` | Pass |
+| `go run ./cmd/scheduling-sim` on 16 fixtures | 16 PASS |
+| `make test-e2e` (kind) | Pass, 2 of 2 specs |
+| `make lint` | Fails on 68 reported issues, all pre-existing |
+| Full lint list, no per-linter cap | 92, unchanged since Week 8; none in Week 9 code |
+
+Findings:
+
+| # | Finding | Action |
+|---|---|---|
+| 1 | The telemetry client is shared by the controller and the decision command; a query change for scheduling would also change health evaluation | Smoothing is opt-in per client (decision 5) |
+| 2 | A windowed query keeps a removed exporter's GPU visible for up to one window | Gated on `timestamp()` (decision 3), checked in kind |
+| 3 | The three Day 4 findings depend on the same query change | Folded into the proposal (decisions 3, 4, 7) |
+| 4 | `make lint` still fails on pre-existing issues | Unchanged; cleanup timing still open |
+
+Carried over: smoothing and query change (this proposal, Week 10),
+reservation implementation (Week 8 Day 5 design), the real
+dcgm-exporter `node` relabel and the MiB unit on a real GPU Node,
+fetch cost at larger Node counts (Week 10 benchmarks).

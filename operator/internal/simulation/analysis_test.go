@@ -341,3 +341,171 @@ func TestBiasBandRaisesBusyFlips(t *testing.T) {
 			res.flipPercent(), busy.v01FlipRate)
 	}
 }
+
+// Smoothing analysis (Week 9 Day 5). A decision on averaged readings
+// uses the mean of the last `window` scrapes; the next decision, one
+// scrape later, shares window-1 of them. Two noise models bound the
+// effect: drift (every scrape moves from the previous one, the model
+// of the flip-rate rows above) and noise (every scrape scatters around
+// a fixed value).
+
+var smoothingWindows = []int{1, 2, 4, 6}
+
+const smoothingScrapeInterval = 15 * time.Second
+
+type scrapeModel struct {
+	name string
+	next func(rng *rand.Rand, base, prev []scheduling.Candidate) []scheduling.Candidate
+}
+
+var scrapeModels = []scrapeModel{
+	{"drift", func(rng *rand.Rand, _, prev []scheduling.Candidate) []scheduling.Candidate { return jitter(rng, prev) }},
+	{"noise", func(rng *rand.Rand, base, _ []scheduling.Candidate) []scheduling.Candidate { return jitter(rng, base) }},
+}
+
+// averageScrapes returns one candidate per GPU with the mean
+// temperature and utilization of the given scrapes.
+func averageScrapes(scrapes [][]scheduling.Candidate) []scheduling.Candidate {
+	out := make([]scheduling.Candidate, len(scrapes[0]))
+	for i, c := range scrapes[0] {
+		var temp, util float64
+		for _, s := range scrapes {
+			temp += s[i].Sample.TemperatureCelsius.Value
+			util += s[i].Sample.UtilizationPercent.Value
+		}
+		n := float64(len(scrapes))
+		out[i] = analysisCandidate(c.Sample.NodeName, c.Sample.GPUUUID, temp/n, util/n)
+	}
+	return out
+}
+
+// runSmoothing returns the GPU flip rate, in percent, between two
+// decisions one scrape apart, each on readings averaged over window
+// scrapes. Window 1 is the unsmoothed engine.
+func runSmoothing(t *testing.T, draw readingFunc, model scrapeModel, window int, cfg analysisConfig) float64 {
+	t.Helper()
+	engine := scheduling.NewEngine()
+	rng := rand.New(rand.NewPCG(analysisSeed, 2))
+
+	found, flips := 0, 0
+	for i := range analysisClusters {
+		req := analysisRequest()
+		if cfg.keyed {
+			req.TieBreakKey = fmt.Sprintf("workload-%d", i)
+			req.ScoreTolerance = cfg.tolerance
+		}
+
+		base := randomCluster(rng, draw)
+		scrapes := [][]scheduling.Candidate{base}
+		for len(scrapes) <= window {
+			scrapes = append(scrapes, model.next(rng, base, scrapes[len(scrapes)-1]))
+		}
+		d, err := engine.Select(averageScrapes(scrapes[:window]), req, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !d.Found {
+			continue
+		}
+		found++
+		next, err := engine.Select(averageScrapes(scrapes[1:]), req, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next.SelectedNode != d.SelectedNode || next.SelectedGPU != d.SelectedGPU {
+			flips++
+		}
+	}
+	return 100 * float64(flips) / float64(found)
+}
+
+// smoothingLagScrapes returns how many scrapes after an idle GPU at
+// 40 °C goes to 100 % utilization it is still eligible when readings
+// are averaged over window scrapes.
+func smoothingLagScrapes(t *testing.T, window int) int {
+	t.Helper()
+	engine := scheduling.NewEngine()
+	scrapes := make([][]scheduling.Candidate, 0, 2*window)
+	for range window {
+		scrapes = append(scrapes, []scheduling.Candidate{analysisCandidate("node-a", "GPU-node-a-0", 40, 0)})
+	}
+	for lag := 0; ; lag++ {
+		scrapes = append(scrapes, []scheduling.Candidate{analysisCandidate("node-a", "GPU-node-a-0", 40, 100)})
+		d, err := engine.Select(averageScrapes(scrapes[len(scrapes)-window:]), analysisRequest(), testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !d.Found {
+			return lag
+		}
+	}
+}
+
+// TestSmoothingReport writes the smoothing analysis into a golden file.
+func TestSmoothingReport(t *testing.T) {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "Smoothing analysis, scheduling v0.2 (seed %d, request 80 °C / 90 %% / 2m, scrape every %s)\n\n",
+		analysisSeed, smoothingScrapeInterval)
+	b.WriteString("Readings averaged over the last N scrapes; GPU winner changes between two decisions one scrape apart.\n")
+	b.WriteString("drift: each scrape moves from the previous one (util ±2, temp ±1)\n")
+	b.WriteString("noise: each scrape scatters around a fixed value (util ±2, temp ±1)\n\n")
+
+	configs := []struct {
+		name string
+		cfg  analysisConfig
+	}{
+		{"no key", analysisConfig{}},
+		{"key, tolerance 0", analysisConfig{keyed: true}},
+		{"key, tolerance 2", analysisConfig{keyed: true, tolerance: 2}},
+	}
+	for i, sc := range analysisScenarios {
+		fmt.Fprintf(&b, "%d. Random clusters, %s\n", i+1, sc.name)
+		fmt.Fprintf(&b, "    %-18s %-6s", "", "model")
+		for _, w := range smoothingWindows {
+			fmt.Fprintf(&b, " %-9s", fmt.Sprintf("N=%d", w))
+		}
+		b.WriteString("\n")
+		for _, c := range configs {
+			for _, m := range scrapeModels {
+				fmt.Fprintf(&b, "    %-18s %-6s", c.name, m.name)
+				for _, w := range smoothingWindows {
+					fmt.Fprintf(&b, " %-9s", fmt.Sprintf("%.1f%%", runSmoothing(t, sc.draw, m, w, c.cfg)))
+				}
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("\n")
+	}
+
+	fmt.Fprintf(&b, "%d. Lag: an idle GPU at 40 °C goes to 100 %% utilization\n", len(analysisScenarios)+1)
+	for _, w := range smoothingWindows {
+		lag := smoothingLagScrapes(t, w)
+		fmt.Fprintf(&b, "    N=%d (window %s): still eligible for %d scrape(s) after the change (%s)\n",
+			w, time.Duration(w)*smoothingScrapeInterval, lag, time.Duration(lag)*smoothingScrapeInterval)
+	}
+
+	checkGolden(t, filepath.Join("testdata", "reports", "smoothing.txt"), trimTrailingSpace(b.Bytes()))
+}
+
+// TestSmoothingReducesBusyFlips checks the Day 5 decision basis on
+// busy clusters: a longer window never flips more, and a 4-scrape
+// window (1 minute at a 15 s scrape) brings v0.2 below the v0.1 flip
+// rate under both noise models. It halves the unsmoothed rate only
+// under the noise model; drift needs about 6 scrapes.
+func TestSmoothingReducesBusyFlips(t *testing.T) {
+	busy := analysisScenarios[0]
+	cfg := analysisConfig{keyed: true}
+	for _, m := range scrapeModels {
+		prev := 101.0
+		for _, w := range smoothingWindows {
+			rate := runSmoothing(t, busy.draw, m, w, cfg)
+			if rate > prev {
+				t.Fatalf("%s: window %d flips %.1f%%, more than the shorter window (%.1f%%)", m.name, w, rate, prev)
+			}
+			prev = rate
+		}
+		if rate := runSmoothing(t, busy.draw, m, 4, cfg); rate >= busy.v01FlipRate {
+			t.Fatalf("%s: window 4 flips %.1f%%, want below the v0.1 rate %.1f%%", m.name, rate, busy.v01FlipRate)
+		}
+	}
+}
