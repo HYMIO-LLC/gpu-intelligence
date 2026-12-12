@@ -8,7 +8,7 @@
 | 2 | 12/8 | Node snapshot adapter: read-only Node list and telemetry to Candidates at a fixed `now` |
 | 3 | 12/9 | Read-only decision command: Node list, Prometheus, snapshot, engine, one log line |
 | 4 | 12/10 | kind demo with the mock exporter, including the free and reserved memory series |
-| 5 | 12/12 | Smoothing decision (proposed), review and regression |
+| 5 | 12/12 | Smoothing decision, review and regression |
 
 ## Day 1 — Node/GPU Identity Mapping
 
@@ -480,12 +480,11 @@ make test
 | Lint on the exporter | Only the pre-existing unchecked `Fprintln` in `/healthz` |
 | `make test` | Pass |
 
-## Day 5 — Smoothing Decision (Proposed)
+## Day 5 — Smoothing Decision
 
-Status: **proposed 12/12, not implemented.** It changes the queries
-of the shared telemetry client, so it waits for review like v0.2 and
-the reservation design. Planned for Week 10 together with the decision
-API.
+Status: **approved 12/12 (decisions below), not implemented.** It
+changes the queries of the shared telemetry client and is implemented
+in Week 10 together with the decision API.
 
 Goal: decide how readings are smoothed, and settle the three Day 4
 findings that depend on the query (exporter rollout, query-time
@@ -553,6 +552,7 @@ latest sample.
 | # | Decision | Why |
 |---|---|---|
 | 1 | Temperature and utilization: `avg by (node, UUID) (avg_over_time(M[1m]))` | N=4 at a 15 s scrape: busy flips below v0.1 under both models; lag 45 s |
+| 1a | Peak temperature: `max by (node, UUID) (max_over_time(DCGM_FI_DEV_GPU_TEMP[1m]))` as a second reading. The temperature limit is checked on the peak, the score uses the average | A short spike above the limit inside the window rejects the GPU (fail closed). Without a window there is no peak reading and the limit uses the instant reading, as today |
 | 2 | Free memory: `min by (node, UUID) (min_over_time(M[1m]))`; used and reserved: `max … max_over_time` | Admission must not see more free memory than any recent scrape showed (fail closed). Averaging free memory would hide a fresh allocation |
 | 3 | `ObservedAt` = `max by (node, UUID) (timestamp(M))`; a value without a timestamp series is dropped | Closes the Day 4 query-time finding: `MaxTelemetryAge` checks the scrape time again, and a removed exporter disappears as fast as today |
 | 4 | Grouping by `(node, UUID)` merges series of one GPU on one Node | Closes the Day 4 rollout finding: old and new exporter Pods report the same GPU and no longer fail the Node. A UUID on two Nodes stays two series, so `ConflictingGPUNode` is unaffected |
@@ -565,23 +565,28 @@ Not chosen:
 | Option | Why not |
 |---|---|
 | Smooth in the engine (state across decisions) | The engine is stateless by contract; state belongs to the Week 10 current placement option |
-| `max_over_time` for temperature (fail closed on the limit) | Costs a second temperature reading in the Sample model; the health policy already alerts on overheating. Open question 2 |
 | Exponential weighting | PromQL's `double_exponential_smoothing` is experimental and models a trend; a plain 1 m mean is enough to reach the target |
 | Larger tolerance instead | Week 8 showed tolerance does not fix busy flapping (11.8 % → 9.6 % at 3 points) |
 
-Query cost: decision 3 adds one `timestamp()` query per metric, 10 per
-Node instead of 5 (30 for the Day 4 demo). One query per metric for
-all Nodes (the Day 2 fetch-cost fix) brings it to 10 per snapshot and
-fits the same change.
+Query cost: decision 3 adds one `timestamp()` query per metric and
+decision 1a one peak query, 11 per Node instead of 5 (33 for the Day 4
+demo). One query per metric for all Nodes (the Day 2 fetch-cost fix)
+brings it to 11 per snapshot and fits the same change.
 
-### Open Questions
+### Decisions (12/12)
 
-1. Accept a 1 m default window, or start at 30 s (N=2: busy 8.0 / 5.5 %,
-   lag 15 s)?
-2. Temperature limit on the averaged value, or on `max_over_time` as a
-   separate reading?
-3. Implement decisions 1–7 in Week 10 Day 1, before the decision API,
-   or with it?
+| # | Question | Decision |
+|---|---|---|
+| 1 | Default window: 1 m or 30 s | **1 m** (`-telemetry-window` default `1m`) |
+| 2 | Temperature limit on the average or on a peak reading | **Separate peak reading** (`max_over_time`); limit on the peak, score on the average (decision 1a) |
+| 3 | Implement before the decision API or with it | **With the Week 10 decision API** |
+
+Implementation impact of decision 1a: `telemetry.Sample` gains an
+optional peak temperature reading, set only when the client has a
+window. `scheduling.Filter` checks `MaxTemperatureCelsius` against the
+peak when present, otherwise against the temperature reading; `Score`
+is unchanged. Rejection details name the peak value. Fixtures without
+a peak keep their results.
 
 ### Tests (Day 5)
 
@@ -600,7 +605,7 @@ Delivered:
 | 2 (12/8) | `b2a8d53` | Node snapshot adapter `internal/snapshot` |
 | 3 (12/10) | `c3d0960` | Read-only decision command, `simulation.Explain` |
 | 4 (12/10) | `9ba1d5b` | kind demo, configurable mock exporter, relabelled `node` label |
-| 5 (12/12) | this commit | Smoothing measurement and proposal, review, regression |
+| 5 (12/12) | `a27e6c7`, this commit | Smoothing measurement and proposal, review, regression; decisions |
 
 Regression (in `operator/`, 12/12):
 
@@ -622,7 +627,7 @@ Findings:
 | 3 | The three Day 4 findings depend on the same query change | Folded into the proposal (decisions 3, 4, 7) |
 | 4 | `make lint` still fails on pre-existing issues | Unchanged; cleanup timing still open |
 
-Carried over: smoothing and query change (this proposal, Week 10),
+Carried over: smoothing and query change (approved 12/12, with the Week 10 decision API),
 reservation implementation (Week 8 Day 5 design), the real
 dcgm-exporter `node` relabel and the MiB unit on a real GPU Node,
 fetch cost at larger Node counts (Week 10 benchmarks).

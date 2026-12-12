@@ -2,7 +2,7 @@
 
 Status as of 12/12 (Week 9 Day 5). Describes what is implemented
 (v0.2, the Week 9 identity rule, the Node snapshot adapter and the
-read-only decision command), the proposed smoothing change, and where
+read-only decision command), the approved smoothing change, and where
 later weeks plug in.
 
 Related documents:
@@ -159,8 +159,8 @@ implementations are still checked.
 | 9 | Node snapshot adapter: read-only Node list, Candidates at a fixed `now` (done, Day 2; no RBAC change); smoothing decided Day 5 | `snapshot` |
 | 9 | Read-only decision command (done, Day 3) | `cmd/scheduling-decision`, `simulation.Explain` |
 | 9 | Read-only decision demo in kind, no Pod binding (done, Day 4; `docs/e2e/week9/day4`) | e2e docs, mock exporter |
-| 9 | Smoothing: 1 m window for temperature and utilization, conservative memory, scrape-time `ObservedAt`, opt-in per client (proposed Day 5, see `week9/node-snapshot.md`) | design |
-| 10 | Smoothing and query change if approved, decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
+| 9 | Smoothing: 1 m window for temperature and utilization, peak temperature for the limit, conservative memory, scrape-time `ObservedAt`, opt-in per client (proposed Day 5, approved 12/12, see `week9/node-snapshot.md`) | design |
+| 10 | Decision API together with the smoothing and query change, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |
 
 ## Known Gaps
