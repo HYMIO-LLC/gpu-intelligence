@@ -1,0 +1,14 @@
+# Week 10 Day 2 benchmarks, 2026-12-15 20:49 HST, Apple M4, go1.27.1
+# go test -run '^$' -bench . -benchtime=2s ./internal/scheduling/ ./internal/telemetry/
+BenchmarkSelect/candidates=8-10         	 1509218	      1583 ns/op	    3712 B/op	      27 allocs/op
+BenchmarkSelect/candidates=64-10        	  145527	     16732 ns/op	   41200 B/op	     150 allocs/op
+BenchmarkSelect/candidates=512-10       	   14368	    166992 ns/op	  349937 B/op	    1052 allocs/op
+BenchmarkFetchNode/window=0s-10         	   12813	    187054 ns/op	         5.000 queries/op	   56346 B/op	     680 allocs/op
+BenchmarkFetchNode/window=1m0s-10       	    5691	    414918 ns/op	        11.00 queries/op	  132222 B/op	    1575 allocs/op
+# go test -run '^$' -bench BenchmarkBuild -benchtime=5x ./internal/snapshot/   (1 ms latency per Prometheus request)
+BenchmarkBuild/nodes=3/window=0s-10         	       5	  19558100 ns/op	        15.00 queries/op
+BenchmarkBuild/nodes=3/window=1m0s-10       	       5	  44769167 ns/op	        33.00 queries/op
+BenchmarkBuild/nodes=30/window=0s-10        	       5	 208903817 ns/op	       150.0 queries/op
+BenchmarkBuild/nodes=30/window=1m0s-10      	       5	 491332017 ns/op	       330.0 queries/op
+BenchmarkBuild/nodes=100/window=0s-10       	       5	 848365183 ns/op	       500.0 queries/op
+BenchmarkBuild/nodes=100/window=1m0s-10     	       5	1891151633 ns/op	      1100 queries/op

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -234,6 +235,22 @@ func TestLoadConfig(t *testing.T) {
 			wantErr: omitMemoryCapacityEnv,
 		},
 		{name: "invalid node switch", env: map[string]string{omitNodeLabelEnv: "ture"}, wantErr: omitNodeLabelEnv},
+		{
+			name: "variation",
+			env: map[string]string{
+				temperatureJitterEnv: "1",
+				utilizationJitterEnv: "2",
+				spikeTemperatureEnv:  "85",
+				spikeEveryEnv:        "8",
+			},
+			want: func(m *gpuMetrics) {
+				m.TemperatureJitter, m.UtilizationJitter = 1, 2
+				m.SpikeTemperature, m.SpikeEvery = 85, 8
+			},
+		},
+		{name: "negative jitter", env: map[string]string{utilizationJitterEnv: "-1"}, wantErr: "jitter must not be negative"},
+		{name: "invalid spike interval", env: map[string]string{spikeEveryEnv: "1.5"}, wantErr: spikeEveryEnv},
+		{name: "negative spike interval", env: map[string]string{spikeEveryEnv: "-2"}, wantErr: spikeEveryEnv},
 	}
 
 	for _, tt := range tests {
@@ -254,5 +271,69 @@ func TestLoadConfig(t *testing.T) {
 				t.Fatalf("loadConfig() = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// scrape returns the temperature and utilization lines of one scrape.
+func scrape(t *testing.T, h http.Handler) (temperature, utilization string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for line := range strings.SplitSeq(rec.Body.String(), "\n") {
+		switch {
+		case strings.HasPrefix(line, "DCGM_FI_DEV_GPU_TEMP{"):
+			temperature = line[strings.LastIndex(line, " ")+1:]
+		case strings.HasPrefix(line, "DCGM_FI_DEV_GPU_UTIL{"):
+			utilization = line[strings.LastIndex(line, " ")+1:]
+		}
+	}
+	return temperature, utilization
+}
+
+func TestMetricsEndpointVariation(t *testing.T) {
+	// randomFloat cycles through 0, 0.5 and 0.9999: noise -J, 0, about +J.
+	values := []float64{0, 0.5, 0.9999}
+	calls := 0
+	randomFloat = func() float64 {
+		v := values[calls%len(values)]
+		calls++
+		return v
+	}
+	t.Cleanup(func() { randomFloat = rand.Float64 })
+
+	h := metricsHandler(gpuMetrics{
+		Node: testNode, UUID: testUUID,
+		Temperature: 50, Utilization: 99,
+		TemperatureJitter: 1, UtilizationJitter: 2,
+		SpikeTemperature: 85, SpikeEvery: 3,
+	})
+
+	// Each scrape draws temperature noise, then utilization noise; a
+	// spike scrape draws too but serves the spike value.
+	want := []struct{ temperature, utilization string }{
+		{"49", "99"},      // temp 0 → −1; util 0.5 → +0
+		{"50.9998", "97"}, // temp 0.9999 → +0.9998; util 0 → −2
+		{"85", "100"},     // scrape 3: spike; util 0.9999 → +1.9996, clamped to 100
+		{"49", "99"},      // temp 0 → −1; util 0.5 → +0
+		{"50.9998", "97"}, // temp 0.9999; util 0 → −2
+	}
+	for i, w := range want {
+		temperature, utilization := scrape(t, h)
+		if temperature != w.temperature || utilization != w.utilization {
+			t.Fatalf("scrape %d: temperature %s, utilization %s; want %s, %s",
+				i+1, temperature, utilization, w.temperature, w.utilization)
+		}
+	}
+}
+
+func TestMetricsEndpointConstantByDefault(t *testing.T) {
+	randomFloat = func() float64 { t.Fatal("random source used without jitter"); return 0 }
+	t.Cleanup(func() { randomFloat = rand.Float64 })
+
+	h := metricsHandler(gpuMetrics{Node: testNode, UUID: testUUID, Temperature: 68, Utilization: 72})
+	for range 3 {
+		if temperature, utilization := scrape(t, h); temperature != "68" || utilization != "72" {
+			t.Fatalf("got %s, %s; want 68, 72", temperature, utilization)
+		}
 	}
 }
