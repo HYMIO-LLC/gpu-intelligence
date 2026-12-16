@@ -71,16 +71,19 @@ type Node struct {
 
 // GPU is one telemetry snapshot. A nil reading means the metric is
 // unavailable. Repeating a UUID within a Node models duplicate samples.
-// Memory readings are in MiB and optional.
+// Memory readings are in MiB and optional. PeakTemperatureCelsius is
+// optional and models a smoothed sample: TemperatureCelsius is then the
+// window average.
 type GPU struct {
-	UUID               string     `json:"uuid"`
-	Note               string     `json:"note,omitempty"`
-	TemperatureCelsius *Reading   `json:"temperatureCelsius,omitempty"`
-	UtilizationPercent *Reading   `json:"utilizationPercent,omitempty"`
-	MemoryUsedMiB      *Reading   `json:"memoryUsedMiB,omitempty"`
-	MemoryFreeMiB      *Reading   `json:"memoryFreeMiB,omitempty"`
-	MemoryReservedMiB  *Reading   `json:"memoryReservedMiB,omitempty"`
-	Expect             GPUOutcome `json:"expect"`
+	UUID                   string     `json:"uuid"`
+	Note                   string     `json:"note,omitempty"`
+	TemperatureCelsius     *Reading   `json:"temperatureCelsius,omitempty"`
+	PeakTemperatureCelsius *Reading   `json:"peakTemperatureCelsius,omitempty"`
+	UtilizationPercent     *Reading   `json:"utilizationPercent,omitempty"`
+	MemoryUsedMiB          *Reading   `json:"memoryUsedMiB,omitempty"`
+	MemoryFreeMiB          *Reading   `json:"memoryFreeMiB,omitempty"`
+	MemoryReservedMiB      *Reading   `json:"memoryReservedMiB,omitempty"`
+	Expect                 GPUOutcome `json:"expect"`
 }
 
 // Reading is one metric value with exactly one of Age or ObservedAt.
@@ -253,6 +256,7 @@ func (g GPU) validate(path string) error {
 		reading *Reading
 	}{
 		{"temperatureCelsius", g.TemperatureCelsius},
+		{"peakTemperatureCelsius", g.PeakTemperatureCelsius},
 		{"utilizationPercent", g.UtilizationPercent},
 		{"memoryUsedMiB", g.MemoryUsedMiB},
 		{"memoryFreeMiB", g.MemoryFreeMiB},
@@ -361,13 +365,14 @@ func (f Fixture) Candidates() []scheduling.Candidate {
 	for _, n := range f.Nodes {
 		for _, g := range n.GPUs {
 			out = append(out, scheduling.Candidate{Sample: telemetry.Sample{
-				NodeName:           n.Name,
-				GPUUUID:            g.UUID,
-				TemperatureCelsius: f.reading(g.TemperatureCelsius),
-				UtilizationPercent: f.reading(g.UtilizationPercent),
-				MemoryUsedMiB:      f.reading(g.MemoryUsedMiB),
-				MemoryFreeMiB:      f.reading(g.MemoryFreeMiB),
-				MemoryReservedMiB:  f.reading(g.MemoryReservedMiB),
+				NodeName:               n.Name,
+				GPUUUID:                g.UUID,
+				TemperatureCelsius:     f.reading(g.TemperatureCelsius),
+				PeakTemperatureCelsius: f.reading(g.PeakTemperatureCelsius),
+				UtilizationPercent:     f.reading(g.UtilizationPercent),
+				MemoryUsedMiB:          f.reading(g.MemoryUsedMiB),
+				MemoryFreeMiB:          f.reading(g.MemoryFreeMiB),
+				MemoryReservedMiB:      f.reading(g.MemoryReservedMiB),
 			}})
 		}
 	}

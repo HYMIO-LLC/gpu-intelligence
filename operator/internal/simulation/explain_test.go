@@ -95,3 +95,29 @@ func TestWriteDecisionText(t *testing.T) {
 		t.Fatalf("WriteDecisionText() =\n%s\nwant\n%s", got, want)
 	}
 }
+
+// TestRankingPeakTemperature checks that a smoothed sample shows its
+// peak next to the average, and that samples without a peak omit it.
+func TestRankingPeakTemperature(t *testing.T) {
+	f, err := Load("testdata/fixtures/peak-temperature.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := runFixture(t, f)
+
+	wantPeaks := map[string]*float64{
+		"GPU-s2-0": new(78.0),
+		"GPU-s1-2": nil,
+		"GPU-s1-0": new(80.0),
+	}
+	if len(r.Ranking) != len(wantPeaks) {
+		t.Fatalf("ranking has %d GPUs, want %d", len(r.Ranking), len(wantPeaks))
+	}
+	for _, g := range r.Ranking {
+		want := wantPeaks[g.GPUUUID]
+		got := g.PeakTemperatureCelsius
+		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+			t.Errorf("%s peak = %v, want %v", g.GPUUUID, got, want)
+		}
+	}
+}

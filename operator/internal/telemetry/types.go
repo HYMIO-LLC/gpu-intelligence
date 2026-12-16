@@ -20,14 +20,20 @@ type Reading struct {
 // driver and firmware, never usable by workloads. Total memory is not
 // reported directly: when all three memory readings are present it is
 // Used + Free + Reserved. Every reading is optional.
+//
+// PeakTemperatureCelsius is the highest temperature inside the
+// client's smoothing window. It is set only by a client with a window;
+// then TemperatureCelsius is the window average. Without a window it
+// is nil and TemperatureCelsius is the latest reading.
 type Sample struct {
-	NodeName           string
-	GPUUUID            string
-	TemperatureCelsius *Reading
-	UtilizationPercent *Reading
-	MemoryUsedMiB      *Reading
-	MemoryFreeMiB      *Reading
-	MemoryReservedMiB  *Reading
+	NodeName               string
+	GPUUUID                string
+	TemperatureCelsius     *Reading
+	PeakTemperatureCelsius *Reading
+	UtilizationPercent     *Reading
+	MemoryUsedMiB          *Reading
+	MemoryFreeMiB          *Reading
+	MemoryReservedMiB      *Reading
 }
 
 func (s Sample) Validate() error {
@@ -45,6 +51,7 @@ func (s Sample) Validate() error {
 		max     float64
 	}{
 		{"temperature", s.TemperatureCelsius, -273.15, math.Inf(1)},
+		{"peak temperature", s.PeakTemperatureCelsius, -273.15, math.Inf(1)},
 		{"utilization", s.UtilizationPercent, 0, 100},
 		{"memory used", s.MemoryUsedMiB, 0, math.Inf(1)},
 		{"memory free", s.MemoryFreeMiB, 0, math.Inf(1)},

@@ -1,0 +1,20 @@
+Fixture:   peak-temperature
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+Selected smooth-node-2/GPU-s2-0 with score 79.000; 3 of 7 candidates eligible, 4 rejected. It leads smooth-node-1/GPU-s1-2 (78.000) by 1.000.
+
+Eligible (3):
+  RANK  NODE           GPU       SCORE   TEMP °C  UTIL %  NOTE
+  1     smooth-node-2  GPU-s2-0  79.000  50       30      selected
+  2     smooth-node-1  GPU-s1-2  78.000  70       10
+  3     smooth-node-1  GPU-s1-0  71.000  70       20
+
+Rejected (4):
+  NODE           GPU       REASON               DETAIL
+  smooth-node-1  GPU-s1-1  TemperatureExceeded  peak temperature 82 °C exceeds limit 80 °C (average 55 °C)
+  smooth-node-2  GPU-s2-1  TemperatureExceeded  temperature 81 °C exceeds limit 80 °C
+  smooth-node-2  GPU-s2-2  StaleTelemetry       peak temperature is 3m0s old, limit 2m0s
+  smooth-node-2  GPU-s2-3  TemperatureExceeded  peak temperature 85 °C exceeds limit 80 °C (average 60 °C)
+
+Expectations: PASS

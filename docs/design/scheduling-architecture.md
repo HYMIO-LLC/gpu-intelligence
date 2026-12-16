@@ -1,9 +1,9 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/12 (Week 9 Day 5). Describes what is implemented
-(v0.2, the Week 9 identity rule, the Node snapshot adapter and the
-read-only decision command), the approved smoothing change, and where
-later weeks plug in.
+Status as of 12/15 (Week 10 Day 1). Describes what is implemented
+(v0.2, the Week 9 identity rule, the Node snapshot adapter, the
+read-only decision command and telemetry smoothing), and where later
+weeks plug in.
 
 Related documents:
 
@@ -15,6 +15,7 @@ Related documents:
 | `docs/design/week7/scheduling-v0.2-design.md` | v0.2 scoring and tie-break contract, validation results |
 | `docs/design/week8/capacity-model.md` | Week 8 log: v0.2 implementation, capacity model |
 | `docs/design/week9/node-snapshot.md` | Week 9 log: Node/GPU identity, Node snapshot, decision command, smoothing proposal |
+| `docs/design/week10/decision-api.md` | Week 10 log: smoothing and query change |
 | `docs/architecture/*` | System diagrams (Oct). They do not yet show the scheduling subsystem |
 
 ## Purpose
@@ -52,6 +53,7 @@ reserves GPUs or modifies Kubernetes objects.
                  ┌───────────────▼────────────────────────────┐
                  │ internal/telemetry                         │
                  │  Sample.Validate, Client (Prometheus)      │
+                 │  Window: smoothed queries, scrape time     │
                  └────────────────────────────────────────────┘
 ```
 
@@ -160,18 +162,18 @@ implementations are still checked.
 | 9 | Read-only decision command (done, Day 3) | `cmd/scheduling-decision`, `simulation.Explain` |
 | 9 | Read-only decision demo in kind, no Pod binding (done, Day 4; `docs/e2e/week9/day4`) | e2e docs, mock exporter |
 | 9 | Smoothing: 1 m window for temperature and utilization, peak temperature for the limit, conservative memory, scrape-time `ObservedAt`, opt-in per client (proposed Day 5, approved 12/12, see `week9/node-snapshot.md`) | design |
-| 10 | Decision API together with the smoothing and query change, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
+| 10 | Smoothing and query change: opt-in `PrometheusClient.Window`, peak temperature limit in Filter, `-telemetry-window` (default 1m), `TelemetryUnavailable` when fetches failed (done, Day 1; see `week10/decision-api.md`) | `telemetry`, `scheduling`, `simulation`, `cmd/scheduling-decision` |
+| 10 | Decision API, `TieBreakKey` source, optional current placement, metrics from the Week 7 draft, benchmarks | controller or API layer |
 | 11 | Fault injection and degraded modes | tests, docs |
 
 ## Known Gaps
 
 | Gap | Owner |
 |---|---|
-| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Smoothing proposed Week 9 Day 5 (a 1 m window gives 3.1–6.2 %); implementation Week 10 |
-| A snapshot costs 5 Prometheus queries per GPU Node, fetched one Node at a time | Not needed at demo size (3 GPU Nodes, 0.03 s in kind); revisit with Week 10 benchmarks |
-| An exporter rollout overlaps old and new Pod series for about 20 s; `FetchNode` rejects the Node as a duplicate and the decision moves | Grouping by `(node, UUID)` in the Week 9 Day 5 proposal; implementation Week 10 |
-| Readings carry the query time, so `MaxTelemetryAge` cannot reject a live reading; Prometheus staleness decides | `ObservedAt` from `timestamp()` in the Week 9 Day 5 proposal (checked in kind); implementation Week 10 |
-| Every fetch failing is explained as `NoCandidates`, like an empty cluster (the log line's `nodeStates` differs) | `TelemetryUnavailable` when a Node fetch failed, Week 9 Day 5 proposal; implementation Week 10 |
+| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Decision command smooths over 1 m by default (Week 10 Day 1; simulated 3.1–6.2 %); not yet measured in kind |
+| A smoothed snapshot costs 11 Prometheus queries per GPU Node (5 without a window), fetched one Node at a time | Not needed at demo size; revisit with Week 10 benchmarks (one query per metric for all Nodes) |
+| Smoothed queries are tested against a test server only (rollout merge, scrape-time stamps, removed exporter) | kind validation, Week 10 |
+| The GPUHealthPolicy controller keeps instant queries: an exporter rollout still fails its Node fetch, and its readings carry the query time | By design (Week 9 Day 5 decision 5); revisit if the controller needs it |
 | No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Designed Week 8 Day 5 (claims, leader-serialized ledger); implementation proposed with the Week 10 decision API |
 | The real dcgm-exporter has no `node` label; the relabel rule from Pod discovery works in kind (Day 4) | Confirm on a real GPU Node |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |

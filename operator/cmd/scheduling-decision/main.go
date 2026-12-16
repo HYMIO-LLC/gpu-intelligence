@@ -9,10 +9,21 @@
 //	go run ./cmd/scheduling-decision -prometheus-url http://localhost:9090
 //	go run ./cmd/scheduling-decision -format text -memory-request-mib 8192
 //	go run ./cmd/scheduling-decision -context kind-hymio-dev -format json
+//	go run ./cmd/scheduling-decision -telemetry-window 0   # latest sample only
+//
+// Telemetry is smoothed over -telemetry-window (default 1m): window
+// averages for temperature and utilization, the window peak for the
+// temperature limit, the lowest free memory of the window, and the
+// scrape time of the latest sample as the observation time. The window
+// must be shorter than -max-telemetry-age.
 //
 // The log format (default) prints one structured JSON line: the
-// decision log fields of the simulation runner plus the Node counts
-// per snapshot state.
+// decision log fields of the simulation runner plus the telemetry
+// window and the Node counts per snapshot state.
+//
+// When there are no candidates and at least one Node's telemetry fetch
+// failed, the no-selection cause is TelemetryUnavailable rather than
+// NoCandidates, which is kept for a cluster without GPU telemetry.
 //
 // Exit codes: 0 when a GPU is selected, 1 when no GPU is eligible,
 // 2 on usage, Kubernetes, snapshot or request errors.
@@ -51,6 +62,7 @@ const (
 	nodeListLimit  = 500
 	prometheusEnv  = "PROMETHEUS_URL"
 	defaultTimeout = time.Minute
+	defaultWindow  = time.Minute
 )
 
 // listNodesFunc returns every Node of the cluster.
@@ -66,6 +78,7 @@ type options struct {
 	prometheusURL string
 	format        string
 	timeout       time.Duration
+	window        time.Duration
 	request       scheduling.Request
 }
 
@@ -95,6 +108,13 @@ func run(
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitError
 	}
+	// A window as long as the age limit would average in readings the
+	// request rejects as stale.
+	if opts.window >= opts.request.MaxTelemetryAge {
+		_, _ = fmt.Fprintf(stderr, "-telemetry-window %v must be less than -max-telemetry-age %v\n",
+			opts.window, opts.request.MaxTelemetryAge)
+		return exitError
+	}
 
 	list, err := newLister(opts.kubeconfig, opts.kubeContext)
 	if err != nil {
@@ -111,7 +131,9 @@ func run(
 		return exitError
 	}
 
-	snap, err := snapshot.NewBuilder(telemetry.NewPrometheusClient(opts.prometheusURL)).Build(ctx, nodes)
+	client := telemetry.NewPrometheusClient(opts.prometheusURL)
+	client.Window = opts.window
+	snap, err := snapshot.NewBuilder(client).Build(ctx, nodes)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "failed to build snapshot: %v\n", err)
 		return exitError
@@ -122,13 +144,14 @@ func run(
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitError
 	}
+	d := decision{snap: snap, report: withSnapshotCause(report, snap), window: opts.window}
 
-	write := map[string]func(io.Writer, snapshot.Snapshot, simulation.Report) error{
+	write := map[string]func(io.Writer, decision) error{
 		"log":  writeLog,
 		"json": writeJSON,
 		"text": writeText,
 	}[opts.format]
-	if err := write(stdout, snap, report); err != nil {
+	if err := write(stdout, d); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitError
 	}
@@ -137,6 +160,28 @@ func run(
 		return exitNoGPU
 	}
 	return exitSelected
+}
+
+// decision is one explained live decision and its inputs.
+type decision struct {
+	snap   snapshot.Snapshot
+	report simulation.Report
+	window time.Duration
+}
+
+// withSnapshotCause tells "every telemetry fetch failed" apart from a
+// cluster without GPU telemetry. The engine sees no candidates in both
+// cases; only the snapshot knows that a fetch failed.
+func withSnapshotCause(r simulation.Report, snap snapshot.Snapshot) simulation.Report {
+	failed := snap.StateCounts()[snapshot.NodeTelemetryFailed]
+	if r.Found || r.Candidates > 0 || failed == 0 {
+		return r
+	}
+	r.NoSelectionCause = simulation.CauseTelemetryUnavailable
+	r.Summary = fmt.Sprintf(
+		"No eligible GPU: there are no candidates; the telemetry fetch failed for %d of %d Nodes.",
+		failed, len(snap.Nodes))
+	return r
 }
 
 // parseFlags returns the options, or the exit code and false when the
@@ -153,6 +198,8 @@ func parseFlags(args []string, stderr io.Writer) (options, int, bool) {
 		"Prometheus base URL (default from "+prometheusEnv+")")
 	fs.StringVar(&opts.format, "format", "log", "output format: log, json or text")
 	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "budget for the Node list and every telemetry fetch")
+	fs.DurationVar(&opts.window, "telemetry-window", defaultWindow,
+		"smoothing window for GPU telemetry, shorter than -max-telemetry-age; 0 uses the latest sample")
 
 	req := &opts.request
 	fs.Float64Var(&req.MaxTemperatureCelsius, "max-temperature-celsius", 80, "highest eligible GPU temperature")
@@ -186,6 +233,8 @@ func parseFlags(args []string, stderr io.Writer) (options, int, bool) {
 		problem = fmt.Sprintf("unknown format %q", opts.format)
 	case opts.timeout <= 0:
 		problem = "-timeout must be positive"
+	case opts.window < 0 || opts.window%time.Millisecond != 0:
+		problem = "-telemetry-window must be a non-negative whole number of milliseconds"
 	}
 	if problem != "" {
 		_, _ = fmt.Fprintln(stderr, problem)
@@ -238,22 +287,24 @@ func listNodes(
 	}
 }
 
-// logValues are the decision log fields plus the snapshot Node counts.
-// The keys stay bounded: one count per Node state, never one per Node.
-func logValues(snap snapshot.Snapshot, r simulation.Report) []any {
+// logValues are the decision log fields plus the telemetry window and
+// the snapshot Node counts. The keys stay bounded: one count per Node
+// state, never one per Node.
+func logValues(d decision) []any {
 	states := map[string]int{}
-	for state, n := range snap.StateCounts() {
+	for state, n := range d.snap.StateCounts() {
 		states[string(state)] = n
 	}
-	return append(r.LogValues(),
-		"nodes", len(snap.Nodes),
+	return append(d.report.LogValues(),
+		"telemetryWindow", d.window.String(),
+		"nodes", len(d.snap.Nodes),
 		"nodeStates", states,
 	)
 }
 
-func writeLog(w io.Writer, snap snapshot.Snapshot, r simulation.Report) error {
+func writeLog(w io.Writer, d decision) error {
 	logger := slog.New(slog.NewJSONHandler(w, nil))
-	logger.Info(simulation.DecisionLogMessage, logValues(snap, r)...)
+	logger.Info(simulation.DecisionLogMessage, logValues(d)...)
 	return nil
 }
 
@@ -262,6 +313,7 @@ func writeLog(w io.Writer, snap snapshot.Snapshot, r simulation.Report) error {
 // are left out.
 type output struct {
 	TakenAt          time.Time                `json:"takenAt"`
+	TelemetryWindow  simulation.Duration      `json:"telemetryWindow"`
 	Request          simulation.Request       `json:"request"`
 	Nodes            []snapshot.NodeStatus    `json:"nodes"`
 	Candidates       int                      `json:"candidates"`
@@ -274,9 +326,11 @@ type output struct {
 	Reasons          map[string]int           `json:"reasons"`
 }
 
-func writeJSON(w io.Writer, snap snapshot.Snapshot, r simulation.Report) error {
+func writeJSON(w io.Writer, d decision) error {
+	snap, r := d.snap, d.report
 	data, err := json.MarshalIndent(output{
 		TakenAt:          snap.TakenAt,
+		TelemetryWindow:  simulation.Duration(d.window),
 		Request:          r.Request,
 		Nodes:            snap.Nodes,
 		Candidates:       r.Candidates,
@@ -295,8 +349,14 @@ func writeJSON(w io.Writer, snap snapshot.Snapshot, r simulation.Report) error {
 	return err
 }
 
-func writeText(w io.Writer, snap snapshot.Snapshot, r simulation.Report) error {
+func writeText(w io.Writer, d decision) error {
+	snap, r := d.snap, d.report
 	var b bytes.Buffer
+	if d.window > 0 {
+		fmt.Fprintf(&b, "Telemetry: %v window\n\n", d.window)
+	} else {
+		b.WriteString("Telemetry: latest sample\n\n")
+	}
 	fmt.Fprintf(&b, "Nodes (%d):\n", len(snap.Nodes))
 	if len(snap.Nodes) > 0 {
 		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)

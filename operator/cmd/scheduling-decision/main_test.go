@@ -34,6 +34,7 @@ const (
 	unusedURL    = "http://x"
 	gpuW2        = "GPU-w2-0"
 	formatFlag   = "-format"
+	windowFlag   = "-telemetry-window"
 )
 
 // gpuSeries is one GPU as the DCGM exporter labels it in Prometheus.
@@ -50,26 +51,55 @@ var demoSeries = []gpuSeries{
 	{worker3, "GPU-w3-0", "40", "10", "4096"},
 }
 
-// prometheusServer answers every instant query with all series, the
-// way Prometheus answers an unfiltered metric name. observedAt is read
-// on each request so that samples are never in the future.
-func prometheusServer(t *testing.T, all []gpuSeries, status int) *httptest.Server {
+// queryMetric returns the DCGM metric an instant, windowed or
+// timestamp() query reads, and whether it is a timestamp() query.
+func queryMetric(query string) (string, bool) {
+	for _, m := range []string{
+		telemetry.MetricTemperature,
+		telemetry.MetricUtilization,
+		telemetry.MetricMemoryFree,
+	} {
+		if strings.Contains(query, m) {
+			return m, strings.Contains(query, "timestamp(")
+		}
+	}
+	return "", false
+}
+
+// prometheusServer answers every query with all series, the way
+// Prometheus answers an unfiltered metric name: a series' constant
+// value for instant and windowed queries, the scrape time (5 s ago)
+// for timestamp() queries. Times are read on each request so that
+// samples are never in the future. queries, when not nil, records
+// every query.
+func prometheusServer(t *testing.T, all []gpuSeries, status int, queries ...*[]string) *httptest.Server {
 	t.Helper()
+	var mu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query().Get("query")
+		if len(queries) > 0 {
+			mu.Lock()
+			*queries[0] = append(*queries[0], query)
+			mu.Unlock()
+		}
 		if status != http.StatusOK {
 			w.WriteHeader(status)
 			return
 		}
 		observedAt := time.Now().Add(-5 * time.Second).Unix()
+		metric, isTimestamp := queryMetric(query)
 		var results []string
 		for _, s := range all {
 			value := map[string]string{
 				telemetry.MetricTemperature: s.temp,
 				telemetry.MetricUtilization: s.util,
 				telemetry.MetricMemoryFree:  s.free,
-			}[r.URL.Query().Get("query")]
+			}[metric]
 			if value == "" {
 				continue
+			}
+			if isTimestamp {
+				value = fmt.Sprint(observedAt)
 			}
 			results = append(results, fmt.Sprintf(
 				`{"metric":{"node":%q,"UUID":%q},"value":[%d,%q]}`,
@@ -184,7 +214,7 @@ func TestRunNoEligibleGPU(t *testing.T) {
 		{
 			name:      "Prometheus unavailable",
 			status:    http.StatusServiceUnavailable,
-			wantCause: "NoCandidates",
+			wantCause: "TelemetryUnavailable",
 			wantState: "TelemetryFailed",
 		},
 		{
@@ -296,6 +326,30 @@ func TestRunUsageErrors(t *testing.T) {
 		{"unknown format", []string{promFlag, unusedURL, formatFlag, "yaml"}, exitError, `unknown format "yaml"`},
 		{"extra argument", []string{promFlag, unusedURL, "node-a"}, exitError, "unexpected arguments"},
 		{"zero timeout", []string{promFlag, unusedURL, "-timeout", "0s"}, exitError, "-timeout must be positive"},
+		{
+			"negative window",
+			[]string{promFlag, unusedURL, windowFlag, "-1m"},
+			exitError,
+			"-telemetry-window must be a non-negative whole number of milliseconds",
+		},
+		{
+			"window below a millisecond step",
+			[]string{promFlag, unusedURL, windowFlag, "1500us"},
+			exitError,
+			"-telemetry-window must be a non-negative whole number of milliseconds",
+		},
+		{
+			"window equal to the age limit",
+			[]string{promFlag, unusedURL, windowFlag, "2m"},
+			exitError,
+			"-telemetry-window 2m0s must be less than -max-telemetry-age 2m0s",
+		},
+		{
+			"default window longer than a shorter age limit",
+			[]string{promFlag, unusedURL, "-max-telemetry-age", "30s"},
+			exitError,
+			"-telemetry-window 1m0s must be less than -max-telemetry-age 30s",
+		},
 		{
 			"tolerance without key",
 			[]string{promFlag, unusedURL, "-score-tolerance", "2"},
@@ -490,5 +544,149 @@ users:
 `, server)
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRunTelemetryWindow(t *testing.T) {
+	tests := []struct {
+		name        string
+		args        []string
+		wantQuery   string
+		wantWindow  string
+		wantText    string
+		wantQueries int
+	}{
+		{
+			name:       "default 1m window",
+			wantQuery:  "avg by (node, UUID) (avg_over_time(DCGM_FI_DEV_GPU_TEMP[60000ms]))",
+			wantWindow: "1m0s",
+			wantText:   "Telemetry: 1m0s window\n",
+			// 6 smoothed readings and 5 scrape times per fetched Node.
+			wantQueries: 11,
+		},
+		{
+			name:        "window 0 keeps instant queries",
+			args:        []string{windowFlag, "0"},
+			wantQuery:   telemetry.MetricTemperature,
+			wantWindow:  "0s",
+			wantText:    "Telemetry: latest sample\n",
+			wantQueries: 5,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, format := range []string{"log", "json", "text"} {
+				var queries []string
+				server := prometheusServer(t, demoSeries, http.StatusOK, &queries)
+				args := append([]string{promFlag, server.URL, formatFlag, format}, tt.args...)
+
+				r := runWith(t, []corev1.Node{readyNode(worker2)}, args...)
+				if r.code != exitSelected {
+					t.Fatalf("%s: exit code = %d; stderr:\n%s", format, r.code, r.stderr)
+				}
+				if !slices.Contains(queries, tt.wantQuery) || len(queries) != tt.wantQueries {
+					t.Fatalf("%s: queries = %q, want %d including %q", format, queries, tt.wantQueries, tt.wantQuery)
+				}
+
+				switch format {
+				case "log", "json":
+					var out map[string]any
+					if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
+						t.Fatal(err)
+					}
+					if got := out["telemetryWindow"]; got != tt.wantWindow {
+						t.Fatalf("%s: telemetryWindow = %v, want %s", format, got, tt.wantWindow)
+					}
+				case "text":
+					if !strings.HasPrefix(r.stdout, tt.wantText) {
+						t.Fatalf("text output does not start with %q:\n%s", tt.wantText, r.stdout)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestRunWindowUsesScrapeTime checks that a smoothed reading carries
+// the scrape time of the latest sample, so MaxTelemetryAge rejects a
+// GPU whose exporter stopped being scraped even while Prometheus still
+// returns a window average.
+func TestRunWindowUsesScrapeTime(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query().Get("query")
+		value := "20"
+		if strings.Contains(query, "timestamp(") {
+			value = fmt.Sprint(time.Now().Add(-90 * time.Second).Unix())
+		}
+		_, _ = fmt.Fprintf(w,
+			`{"status":"success","data":{"resultType":"vector","result":[`+
+				`{"metric":{"node":%q,"UUID":%q},"value":[%d,%q]}]}}`,
+			worker2, gpuW2, time.Now().Unix(), value,
+		)
+	}))
+	t.Cleanup(server.Close)
+
+	r := runWith(t, []corev1.Node{readyNode(worker2)},
+		promFlag, server.URL, formatFlag, "json", "-max-telemetry-age", "75s")
+	if r.code != exitNoGPU {
+		t.Fatalf("exit code = %d, want %d; stderr:\n%s", r.code, exitNoGPU, r.stderr)
+	}
+	var out output
+	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Rejected) != 1 || out.Rejected[0].Reason != "StaleTelemetry" {
+		t.Fatalf("rejected = %+v, want one StaleTelemetry", out.Rejected)
+	}
+}
+
+func TestRunNoCandidatesCause(t *testing.T) {
+	tests := []struct {
+		name        string
+		status      int
+		wantCause   string
+		wantSummary string
+	}{
+		{
+			name:        "every fetch failed",
+			status:      http.StatusServiceUnavailable,
+			wantCause:   "TelemetryUnavailable",
+			wantSummary: "No eligible GPU: there are no candidates; the telemetry fetch failed for 2 of 3 Nodes.",
+		},
+		{
+			name:        "no GPU telemetry anywhere",
+			status:      http.StatusOK,
+			wantCause:   "NoCandidates",
+			wantSummary: "No eligible GPU: there are no candidates.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := prometheusServer(t, nil, tt.status)
+			cordoned := readyNode(worker1)
+			cordoned.Spec.Unschedulable = true
+			nodes := []corev1.Node{readyNode(worker2), readyNode(worker3), cordoned}
+
+			r := runWith(t, nodes, promFlag, server.URL)
+			if r.code != exitNoGPU {
+				t.Fatalf("exit code = %d, want %d; stderr:\n%s", r.code, exitNoGPU, r.stderr)
+			}
+			var line map[string]any
+			if err := json.Unmarshal([]byte(r.stdout), &line); err != nil {
+				t.Fatal(err)
+			}
+			if line["noSelectionCause"] != tt.wantCause {
+				t.Fatalf("noSelectionCause = %v, want %s", line["noSelectionCause"], tt.wantCause)
+			}
+
+			r = runWith(t, nodes, promFlag, server.URL, formatFlag, "json")
+			var out output
+			if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Summary != tt.wantSummary {
+				t.Fatalf("summary = %q, want %q", out.Summary, tt.wantSummary)
+			}
+		})
 	}
 }

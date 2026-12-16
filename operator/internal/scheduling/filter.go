@@ -150,10 +150,14 @@ type FilterResult struct {
 //  4. Required readings: temperature and utilization are present.
 //  5. Validity: telemetry.Sample.Validate passes (finite values,
 //     physical ranges, non-zero timestamps).
-//  6. Freshness: each required reading has 0 <= now-ObservedAt
-//     <= MaxTelemetryAge.
+//  6. Freshness: each required reading, and the peak temperature
+//     reading when present, has 0 <= now-ObservedAt <= MaxTelemetryAge.
 //  7. Limits: temperature <= MaxTemperatureCelsius and utilization
-//     <= MaxUtilizationPercent. Values equal to a limit pass.
+//     <= MaxUtilizationPercent. Values equal to a limit pass. When a
+//     peak temperature reading is present (a smoothed sample), it must
+//     also be within the limit, so a spike inside the window rejects
+//     the GPU even when the average is below the limit. The score
+//     always uses the temperature reading.
 //
 // Only when MemoryRequestMiB > 0, the free memory reading decides
 // admission:
@@ -287,7 +291,11 @@ func rejectReason(
 	for _, r := range []*telemetry.Reading{
 		s.TemperatureCelsius,
 		s.UtilizationPercent,
+		s.PeakTemperatureCelsius,
 	} {
+		if r == nil {
+			continue // only the optional peak reading can be nil here
+		}
 		age := now.Sub(r.ObservedAt)
 		if age < 0 {
 			return ReasonFutureTelemetry
@@ -297,7 +305,9 @@ func rejectReason(
 		}
 	}
 
-	if s.TemperatureCelsius.Value > request.MaxTemperatureCelsius {
+	if s.TemperatureCelsius.Value > request.MaxTemperatureCelsius ||
+		(s.PeakTemperatureCelsius != nil &&
+			s.PeakTemperatureCelsius.Value > request.MaxTemperatureCelsius) {
 		return ReasonTemperatureExceeded
 	}
 	if s.UtilizationPercent.Value > request.MaxUtilizationPercent {

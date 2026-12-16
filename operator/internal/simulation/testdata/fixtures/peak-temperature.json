@@ -1,0 +1,26 @@
+{
+  "name": "peak-temperature",
+  "description": "Smoothed samples carry the 1 m average temperature and a separate peak reading. The temperature limit applies to the peak as well as the average, so a spike inside the window rejects the GPU (fail closed). The score always uses the average. Samples without a peak keep the instant-query rules.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m"},
+  "nodes": [
+    {
+      "name": "smooth-node-1",
+      "gpus": [
+        {"uuid": "GPU-s1-0", "note": "peak exactly at the limit: admitted", "temperatureCelsius": {"value": 70, "age": "10s"}, "peakTemperatureCelsius": {"value": 80, "age": "10s"}, "utilizationPercent": {"value": 20, "age": "10s"}, "expect": {"score": 71}},
+        {"uuid": "GPU-s1-1", "note": "idle and cool on average, one spike to 82 °C: rejected although it would score best", "temperatureCelsius": {"value": 55, "age": "10s"}, "peakTemperatureCelsius": {"value": 82, "age": "10s"}, "utilizationPercent": {"value": 0, "age": "10s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-s1-2", "note": "no peak reading (instant query): limit on the temperature reading", "temperatureCelsius": {"value": 70, "age": "10s"}, "utilizationPercent": {"value": 10, "age": "10s"}, "expect": {"score": 78}}
+      ]
+    },
+    {
+      "name": "smooth-node-2",
+      "gpus": [
+        {"uuid": "GPU-s2-0", "note": "peak 78 °C does not lower the score: headroom uses the 50 °C average", "temperatureCelsius": {"value": 50, "age": "10s"}, "peakTemperatureCelsius": {"value": 78, "age": "10s"}, "utilizationPercent": {"value": 30, "age": "10s"}, "expect": {"score": 79}},
+        {"uuid": "GPU-s2-1", "note": "average above the limit with a lower peak (inconsistent readings): still rejected", "temperatureCelsius": {"value": 81, "age": "10s"}, "peakTemperatureCelsius": {"value": 79, "age": "10s"}, "utilizationPercent": {"value": 10, "age": "10s"}, "expect": {"reason": "TemperatureExceeded"}},
+        {"uuid": "GPU-s2-2", "note": "peak reading older than the 2m limit", "temperatureCelsius": {"value": 50, "age": "10s"}, "peakTemperatureCelsius": {"value": 60, "age": "3m"}, "utilizationPercent": {"value": 10, "age": "10s"}, "expect": {"reason": "StaleTelemetry"}},
+        {"uuid": "GPU-s2-3", "note": "hot peak and too busy: temperature is reported first", "temperatureCelsius": {"value": 60, "age": "10s"}, "peakTemperatureCelsius": {"value": 85, "age": "10s"}, "utilizationPercent": {"value": 95, "age": "10s"}, "expect": {"reason": "TemperatureExceeded"}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "smooth-node-2", "selectedGPU": "GPU-s2-0", "score": 79}
+}

@@ -39,6 +39,9 @@ const (
 	// CauseTelemetryUnavailable means every rejection is a data problem:
 	// identity, duplicate, a GPU UUID on several Nodes, missing,
 	// invalid, future or stale telemetry, or unknown memory capacity.
+	// The live decision command also uses it when there are no
+	// candidates because a Node's telemetry fetch failed; Explain alone
+	// cannot see fetches and reports NoCandidates then.
 	CauseTelemetryUnavailable = "TelemetryUnavailable"
 	// CauseLimitsExceeded means every candidate had trustworthy data but
 	// exceeded the temperature or utilization limit or had less free
@@ -55,15 +58,18 @@ const (
 //
 // MemoryFreeMiB is set only when the request states a memory need; it
 // is the reading that admitted the GPU and never affects the rank.
+// PeakTemperatureCelsius is set only for a smoothed sample; it passed
+// the temperature limit and never affects the rank either.
 type RankedGPU struct {
-	Rank               int      `json:"rank"`
-	NodeName           string   `json:"nodeName"`
-	GPUUUID            string   `json:"gpuUUID"`
-	Score              float64  `json:"score"`
-	TemperatureCelsius float64  `json:"temperatureCelsius"`
-	UtilizationPercent float64  `json:"utilizationPercent"`
-	MemoryFreeMiB      *float64 `json:"memoryFreeMiB,omitempty"`
-	TopGroup           bool     `json:"topGroup,omitempty"`
+	Rank                   int      `json:"rank"`
+	NodeName               string   `json:"nodeName"`
+	GPUUUID                string   `json:"gpuUUID"`
+	Score                  float64  `json:"score"`
+	TemperatureCelsius     float64  `json:"temperatureCelsius"`
+	PeakTemperatureCelsius *float64 `json:"peakTemperatureCelsius,omitempty"`
+	UtilizationPercent     float64  `json:"utilizationPercent"`
+	MemoryFreeMiB          *float64 `json:"memoryFreeMiB,omitempty"`
+	TopGroup               bool     `json:"topGroup,omitempty"`
 }
 
 // RejectedGPU is a candidate removed by Filter.
@@ -156,6 +162,10 @@ func rankGPUs(eligible []scheduling.Candidate, req scheduling.Request) []RankedG
 			TemperatureCelsius: s.TemperatureCelsius.Value,
 			UtilizationPercent: s.UtilizationPercent.Value,
 			TopGroup:           r.TopGroup,
+		}
+		if s.PeakTemperatureCelsius != nil {
+			peak := s.PeakTemperatureCelsius.Value
+			row.PeakTemperatureCelsius = &peak
 		}
 		// Filter guarantees a free reading when memory was requested.
 		if req.MemoryRequestMiB > 0 {
@@ -376,14 +386,21 @@ func rejectionDetail(
 		}
 
 	case scheduling.ReasonFutureTelemetry, scheduling.ReasonStaleTelemetry:
-		// Same order as Filter: temperature, utilization, then free
-		// memory when the request states a memory need.
+		// Same order as Filter: temperature, utilization, peak
+		// temperature when present, then free memory when the request
+		// states a memory need.
 		readings := []struct {
 			name    string
 			reading *telemetry.Reading
 		}{
 			{"temperature", s.TemperatureCelsius},
 			{"utilization", s.UtilizationPercent},
+		}
+		if s.PeakTemperatureCelsius != nil {
+			readings = append(readings, struct {
+				name    string
+				reading *telemetry.Reading
+			}{"peak temperature", s.PeakTemperatureCelsius})
 		}
 		if req.MemoryRequestMiB > 0 {
 			readings = append(readings, struct {
@@ -402,6 +419,11 @@ func rejectionDetail(
 		}
 
 	case scheduling.ReasonTemperatureExceeded:
+		if s.TemperatureCelsius.Value <= req.MaxTemperatureCelsius {
+			// Only the peak reading of a smoothed sample is over.
+			return fmt.Sprintf("peak temperature %g °C exceeds limit %g °C (average %g °C)",
+				s.PeakTemperatureCelsius.Value, req.MaxTemperatureCelsius, s.TemperatureCelsius.Value)
+		}
 		return fmt.Sprintf("temperature %g °C exceeds limit %g °C",
 			s.TemperatureCelsius.Value, req.MaxTemperatureCelsius)
 

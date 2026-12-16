@@ -858,3 +858,100 @@ func TestSelectMemoryRequestInputOrderIndependent(t *testing.T) {
 		}
 	}
 }
+
+func withPeak(c Candidate, r *telemetry.Reading) Candidate {
+	c.Sample.PeakTemperatureCelsius = r
+	return c
+}
+
+func TestFilterPeakTemperature(t *testing.T) {
+	tests := []struct {
+		name       string
+		candidate  Candidate
+		wantReason string
+	}{
+		{
+			name:      "no peak: limit on the temperature reading",
+			candidate: gpu(nodeA, gpu1, 80, 10),
+		},
+		{
+			name:      "peak equal to the limit passes",
+			candidate: withPeak(gpu(nodeA, gpu1, 60, 10), &telemetry.Reading{Value: 80, ObservedAt: testNow}),
+		},
+		{
+			name:       "spike above the limit, average below",
+			candidate:  withPeak(gpu(nodeA, gpu1, 60, 10), &telemetry.Reading{Value: 80.5, ObservedAt: testNow}),
+			wantReason: ReasonTemperatureExceeded,
+		},
+		{
+			name:       "peak below an average above the limit still rejects",
+			candidate:  withPeak(gpu(nodeA, gpu1, 81, 10), &telemetry.Reading{Value: 70, ObservedAt: testNow}),
+			wantReason: ReasonTemperatureExceeded,
+		},
+		{
+			name: "stale peak",
+			candidate: withPeak(gpu(nodeA, gpu1, 60, 10),
+				&telemetry.Reading{Value: 65, ObservedAt: testNow.Add(-3 * time.Minute)}),
+			wantReason: ReasonStaleTelemetry,
+		},
+		{
+			name: "future peak",
+			candidate: withPeak(gpu(nodeA, gpu1, 60, 10),
+				&telemetry.Reading{Value: 65, ObservedAt: testNow.Add(time.Second)}),
+			wantReason: ReasonFutureTelemetry,
+		},
+		{
+			name:       "invalid peak",
+			candidate:  withPeak(gpu(nodeA, gpu1, 60, 10), &telemetry.Reading{Value: math.NaN(), ObservedAt: testNow}),
+			wantReason: ReasonInvalidTelemetry,
+		},
+		{
+			name:       "peak alone does not replace a missing temperature reading",
+			candidate:  withTemp(withPeak(gpu(nodeA, gpu1, 60, 10), &telemetry.Reading{Value: 65, ObservedAt: testNow}), nil),
+			wantReason: ReasonMissingTelemetry,
+		},
+		{
+			name: "utilization over the limit is reported after a hot peak",
+			candidate: withPeak(gpu(nodeA, gpu1, 60, 95),
+				&telemetry.Reading{Value: 85, ObservedAt: testNow}),
+			wantReason: ReasonTemperatureExceeded,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Filter([]Candidate{tt.candidate}, validRequest(), testNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantReason == "" {
+				if len(got.Eligible) != 1 || len(got.Rejections) != 0 {
+					t.Fatalf("got %+v, want eligible", got)
+				}
+				return
+			}
+			if len(got.Rejections) != 1 || got.Rejections[0].Reason != tt.wantReason {
+				t.Fatalf("rejections = %+v, want %s", got.Rejections, tt.wantReason)
+			}
+		})
+	}
+}
+
+// TestSelectPeakTemperatureDoesNotChangeScore checks that the score
+// uses the average: the peak only decides eligibility.
+func TestSelectPeakTemperatureDoesNotChangeScore(t *testing.T) {
+	plain := gpu(nodeA, gpu1, 60, 20)
+	peaked := withPeak(gpu(nodeA, gpu1, 60, 20), &telemetry.Reading{Value: 79, ObservedAt: testNow})
+
+	want, err := NewEngine().Select([]Candidate{plain}, validRequest(), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewEngine().Select([]Candidate{peaked}, validRequest(), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Found || got.Score != want.Score {
+		t.Fatalf("score with peak = %v (found %v), want %v", got.Score, got.Found, want.Score)
+	}
+}
