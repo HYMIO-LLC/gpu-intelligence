@@ -7,8 +7,8 @@ Status: Day 1 done one day late (planned 12/14, committed 12/15); Days 2–5 **a
 | Day | Date | Work | Commit type |
 |---|---|---|---|
 | 1 | 12/14 | Smoothing and query change (Week 9 Day 5 decisions 1–7) in the telemetry client, Filter, explanation and decision command (done 12/15, `875b588`) | `feat` |
-| 2 | 12/15 | kind validation of smoothing; fetch-cost and engine benchmarks as a baseline | `test` |
-| 3 | 12/16 | Decision API design: where decisions are served, request contract, `TieBreakKey` source, current placement, claims open questions | `docs` |
+| 2 | 12/15 | kind validation of smoothing; fetch-cost and engine benchmarks as a baseline (benchmarks done 12/15, `e2e9b69`; kind run carried over to next week: disk full) | `test` |
+| 3 | 12/16 | Decision API design: where decisions are served, request contract, `TieBreakKey` source, current placement, claims open questions (proposed 12/16) | `docs` |
 | 4 | 12/17 | Request contract and current placement in `scheduling`; ranking exposed from `scheduling`; command flags | `feat` |
 | 5 | 12/19 | Scheduling metrics from the Week 7 draft; Week 10 review and regression | `feat`, `docs` |
 
@@ -181,3 +181,180 @@ results (all 16 existing fixtures unchanged).
 |---|---|---|
 | 1 | The smoothed queries are checked only against a test server; Week 9 Day 5 checked the PromQL by hand in kind | kind validation of the decision command with the default window, including an exporter rollout and a removed exporter |
 | 2 | 11 queries per Node, fetched one Node at a time, within one 5 s `FetchTimeout` per Node | Measure in the Week 10 benchmarks; one query per metric for all Nodes is the planned fix |
+
+## Day 2 — Benchmarks (kind Validation Carried Over)
+
+Status: **partly done 12/15** (`e2e9b69`). The kind validation did
+not run: Docker Desktop could not start because the host disk was full
+(`no space left on device` writing its VM log). The disk is cleaned up
+next week; the kind scenarios move there unchanged and are recorded in
+`docs/e2e/week10/day2/` when run.
+
+### Mock Exporter
+
+New variables, unset by default (constant values as before):
+
+| Variable | Effect |
+|---|---|
+| `MOCK_TEMPERATURE_JITTER_CELSIUS`, `MOCK_UTILIZATION_JITTER_PERCENT` | Uniform noise in [−J, +J] per scrape (the Week 9 Day 5 noise model); utilization stays within [0, 100] |
+| `MOCK_TEMPERATURE_SPIKE_CELSIUS`, `MOCK_TEMPERATURE_SPIKE_EVERY` | The spike value, without jitter, on every N-th scrape |
+
+A negative jitter or an interval that is not a non-negative integer
+stops the exporter. `TestMetricsEndpointVariation` pins noise, spike
+and clamping with an injected random source;
+`TestMetricsEndpointConstantByDefault` checks that no randomness is
+used without jitter.
+
+### Benchmarks
+
+Apple M4, Go 1.27.1; full output in `docs/e2e/week10/day2/benchmarks.txt`.
+
+| Benchmark | Result |
+|---|---|
+| `BenchmarkSelect`, 8 / 64 / 512 candidates (memory request, key, tolerance) | 1.6 µs / 17 µs / 167 µs per decision |
+| `BenchmarkFetchNode`, 3-Node cluster, window 0 / 1 m | 0.19 ms (5 queries) / 0.41 ms (11 queries) |
+| `BenchmarkBuild`, 1 ms per Prometheus request, window 0 / 1 m | 3 Nodes 20 / 45 ms; 30 Nodes 0.21 / 0.49 s; 100 Nodes 0.85 / 1.9 s |
+
+Decision on the fetch cost: one query per metric for all Nodes is
+**not needed before the decision API**. A 100-Node smoothed snapshot
+takes 1.9 s against the command's 1 m budget. Snapshot time grows with
+Nodes × responses (each response carries every Node), so the change
+stays the fix if clusters grow by another order of magnitude.
+
+`decision_duration_seconds` buckets for Day 5: the engine alone is
+below 1 ms up to 512 candidates; a decision including the snapshot is
+dominated by Prometheus (tens of milliseconds to seconds).
+
+## Day 3 — Decision API Design
+
+Status: **proposed 12/16, decisions pending.** Document only; no code
+changes.
+
+Goal: decide how a caller asks for a GPU recommendation outside the
+read-only command, and settle the inputs the engine still lacks:
+`TieBreakKey`, current placement, an explicit memory need, and
+claims.
+
+### Callers and Constraints
+
+| Constraint | Source |
+|---|---|
+| The subsystem recommends; it never binds Pods | Architecture, Purpose |
+| Claims require one serialized decider, on the leader | Week 8 Day 5, option B |
+| The external API states the memory need: a positive value or an explicit "none"; omission is an input error. Requests in whole MiB | Week 8 Day 2 decision 1, unit rule |
+| Taints are not evaluated by the snapshot; tolerations belong to the request | Week 9 Day 2 |
+| The engine stays stateless and clock-free; state is passed in | Week 6 contract, Week 8 Day 5 |
+| Decisions are explained with the same report as fixtures and the command | Week 9 Day 3 |
+| Telemetry failures do not become reconcile retry storms | CLAUDE.md, controller rules |
+
+Expected callers: a person or script (today's command), a workload
+controller or admission step that wants a Node before creating a Pod,
+and later a scheduler integration. None of them exist in this
+repository yet.
+
+### Question 1 — Where Decisions Are Served
+
+| Option | For | Against |
+|---|---|---|
+| A. Read-only command only | Exists; no new surface | No claims (no shared state), no audit, nothing a controller can call |
+| B. HTTP endpoint on the leader (`POST /v1alpha1/decisions`) | Synchronous, low latency | New network surface: TLS, authentication (TokenReview) and authorization (SubjectAccessReview) to build; non-leaders must redirect or refuse; no record of past decisions |
+| **C. Namespaced custom resource `GPUPlacementRequest`** | Kubernetes RBAC, audit and `kubectl`; the leader's reconcile serializes decisions; result in `status` with conditions, like `GPUHealthPolicy`; claims can live in the same object (question 5) | Asynchronous (watch and reconcile, about 0.1–1 s); one write per decision; finished requests must be cleaned up |
+| D. Scheduler extender or framework plugin | Native placement path | Binds or filters real Pods: outside "recommend only"; large scope |
+
+**Proposal: C.** Its costs (latency, one write) are small next to the
+1.9 s snapshot at 100 Nodes, and it reuses the controller patterns the
+repository already follows (status patch with optimistic lock,
+conditions, `IsNotFound` cleanup, metrics). B can be added later as a
+thin front end creating the same object.
+
+### Question 2 — Request Contract
+
+Proposed `GPUPlacementRequest.spec`, immutable after creation (a
+changed request is a new object):
+
+| Field | Type | Rule |
+|---|---|---|
+| `memoryRequestMiB` | integer, **required**, ≥ 0 | Explicit need. `0` is the explicit "no memory requirement"; an omitted field is rejected by the API server. Whole MiB, so no rounding rule is needed |
+| `maxTemperatureCelsius` | integer, default 80, [1, 120] | As `scheduling.Request` |
+| `maxUtilizationPercent` | integer, default 90, [1, 100] | As above |
+| `maxTelemetryAge` | duration, default `2m` | Must exceed the controller's telemetry window |
+| `scoreTolerance` | number, default 0 | Needs a tie-break key (question 3 always provides one) |
+| `tieBreakKey` | string, optional | Question 3 |
+| `currentPlacement` | `{nodeName, gpuUUID}`, optional | Question 4 |
+| `tolerations` | `[]corev1.Toleration`, optional | Nodes with an untolerated `NoSchedule` or `NoExecute` taint become a new snapshot state `Untolerated`, not fetched. Without this a recommendation can name a Node the workload cannot run on |
+
+`status`: `observedGeneration`, condition `Decided` (reasons
+`Selected`, `NoEligibleGPU`, `InvalidRequest`), `selectedNode`,
+`selectedGPU`, `score`, `evaluatedAt`, `summary`, `noSelectionCause`,
+reason counts and Node state counts. The per-GPU ranking and
+rejections are not stored: they grow with the cluster. They go to the
+decision log line and the controller log.
+
+A request is decided **once**. Telemetry failure is a decision
+(`NoEligibleGPU`, `TelemetryUnavailable`), not an error to retry; the
+caller creates a new request to try again. Finished requests are
+deleted after `ttlSecondsAfterDecided` (default 3600), like Jobs.
+
+### Question 3 — `TieBreakKey` Source
+
+| Option | Effect |
+|---|---|
+| **`spec.tieBreakKey` when set, else the request's `metadata.uid`** | Every request has a key, so tolerance is always allowed; a caller that retries for the same workload passes a stable key (for example a Pod UID or `namespace/name`) to get the same answer |
+| Pod UID only | Requires a Pod to exist before the decision, which defeats asking before creating it |
+| `namespace/name` of the request | Names are reused after deletion, so unrelated requests share hashes |
+
+**Proposal: the first.** The key is the claim `Owner` (Week 8 Day 5).
+
+### Question 4 — Current Placement
+
+Use: a workload already placed asks again (a periodic check, or a
+retry before binding). Today any noise can move it to an equally good
+GPU (Week 7 bias review; Week 9 Day 5 simulation: 3.1–6.2 % winner
+changes with a 1 m window).
+
+| Option | Rule |
+|---|---|
+| **Prefer inside the top group** | If the current GPU is eligible and in the top group (`score ≥ best − scoreTolerance`), it is selected; otherwise the normal winner. No new parameter; with tolerance 0 it only wins exact ties |
+| Separate stickiness margin | Current GPU kept while `score ≥ best − stickiness`; a second knob next to tolerance |
+| None | Callers compare decisions themselves |
+
+**Proposal: prefer inside the top group** (the Week 7 review option),
+implemented in `scheduling` on Day 4 as an input, keeping the engine
+stateless. The current GPU passes every Filter check like any other;
+an ineligible current GPU is never kept. Day 4 adds the measurement
+(flip rate with window and placement together); a separate margin is
+reconsidered only if that rate stays high.
+
+### Question 5 — Claims (Week 8 Day 5 Open Questions)
+
+| # | Week 8 question | Proposal |
+|---|---|---|
+| 1 | Implement with the decision API in Week 10? | **No: Week 11**, together with the controller for `GPUPlacementRequest`. Claims without a served API have no caller |
+| 2 | `ClaimTTL` 10 minutes? | Yes, as a manager flag |
+| 3 | `InvalidClaim` reason or engine error? | `InvalidClaim` per candidate: one bad value must not block every decision |
+| 4 | Claim a whole GPU when memory is 0? | Not now. `memoryRequestMiB: 0` is an explicit "none" and claims nothing |
+| 5 | Cluster-scoped `GPUMemoryClaim`? | **Changed: no separate resource.** The claim is part of the request's `status` (`claim: {nodeName, gpuUUID, memoryMiB, expiresAt}`). Deleting the request releases it; the ledger is a list of requests with unexpired claims, rebuilt on leader start. One resource and one RBAC rule fewer, and no orphaned claims (a cluster-scoped claim cannot be owned by a namespaced request) |
+
+Atomicity stays as designed in Week 8: the leader takes the ledger
+lock, builds the snapshot with `ClaimedMiB`, selects, and writes the
+status with the claim before releasing the lock. If the status write
+fails, the decision is not visible and nothing is claimed.
+
+### Question 6 — Schedule
+
+| Week | Proposal |
+|---|---|
+| 10 (Days 4–5, unchanged) | Request contract and current placement in `scheduling`, command flags, metrics in the command; Day 2 kind run when the disk is free |
+| 11 | `GPUPlacementRequest` CRD and controller (leader only), tolerations in the snapshot, claims in status, envtest and kind validation |
+| 12 | Fault injection and degraded modes (planned for Week 11) |
+
+### Decisions Needed
+
+| # | Question | Proposal |
+|---|---|---|
+| 1 | Where decisions are served | Namespaced `GPUPlacementRequest` custom resource (option C) |
+| 2 | Request contract | Spec above; `memoryRequestMiB` required; decided once; tolerations included |
+| 3 | `TieBreakKey` | `spec.tieBreakKey`, else `metadata.uid` |
+| 4 | Current placement | Preferred inside the top group; no new parameter |
+| 5 | Claims | Week 11, in the request status, not a separate resource; TTL 10 m; `InvalidClaim` |
+| 6 | Schedule | CRD, controller and claims in Week 11; fault injection to Week 12 |
