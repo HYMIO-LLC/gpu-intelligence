@@ -2,15 +2,15 @@
 
 ## Schedule
 
-Status: Day 1 done one day late (planned 12/14, committed 12/15); Days 2–5 **approved 12/15**. Dates follow the calendar week, as in Week 9 (Monday to Thursday, then Saturday).
+Status: Day 1 done one day late (planned 12/14, committed 12/15); Days 2–5 **approved 12/15**. Days 4–5 done 12/23 (one week late); the Day 2 kind run is still open (Docker Desktop not running, see the Week 10 review). Dates follow the calendar week, as in Week 9 (Monday to Thursday, then Saturday).
 
 | Day | Date | Work | Commit type |
 |---|---|---|---|
 | 1 | 12/14 | Smoothing and query change (Week 9 Day 5 decisions 1–7) in the telemetry client, Filter, explanation and decision command (done 12/15, `875b588`) | `feat` |
 | 2 | 12/15 | kind validation of smoothing; fetch-cost and engine benchmarks as a baseline (benchmarks done 12/15, `e2e9b69`; kind run carried over to next week: disk full) | `test` |
 | 3 | 12/16 | Decision API design: where decisions are served, request contract, `TieBreakKey` source, current placement, claims open questions (proposed 12/16) | `docs` |
-| 4 | 12/17 | Request contract and current placement in `scheduling`; ranking exposed from `scheduling`; command flags | `feat` |
-| 5 | 12/19 | Scheduling metrics from the Week 7 draft; Week 10 review and regression | `feat`, `docs` |
+| 4 | 12/17 | Request contract and current placement in `scheduling`; ranking exposed from `scheduling`; command flags (done 12/23) | `feat` |
+| 5 | 12/19 | Scheduling metrics from the Week 7 draft; Week 10 review and regression (done 12/23) | `feat`, `docs` |
 
 ### Day 2 — kind Validation and Benchmarks
 
@@ -358,3 +358,184 @@ fails, the decision is not visible and nothing is claimed.
 | 4 | Current placement | Preferred inside the top group; no new parameter |
 | 5 | Claims | Week 11, in the request status, not a separate resource; TTL 10 m; `InvalidClaim` |
 | 6 | Schedule | CRD, controller and claims in Week 11; fault injection to Week 12 |
+
+## Day 4 — Request Contract and Current Placement
+
+Status: **done 12/23** (planned 12/17). Built on the Day 3 proposals
+for questions 2–4. Those decisions are still pending: if one changes,
+only the parts named below change. Nothing here depends on question 1.
+
+### Ranking from `scheduling`
+
+| Item | Change |
+|---|---|
+| `Decision.Ranking` | The `Rank` result the selection was taken from; empty, not nil, when nothing is eligible |
+| `simulation.Explain` | Uses `Decision.Ranking` and `Decision.Rejections`; no longer calls `Filter` and `Rank` again. It validates the request itself, because the explanation details assume a valid request |
+| Consistency | `Explain` still refuses a Decision that contradicts itself (Found without a ranking, a winner that is not ranking[0], candidates neither ranked nor rejected). "Ranking = Rank over Filter" is now a `scheduling` test (`TestSelectRankingMatchesFilterAndRank`) |
+
+### Current Placement (question 4)
+
+`Request.CurrentPlacement` (`scheduling.Placement{NodeName, GPUUUID}`,
+zero = none). In `Rank` it is tie-break step 0, **inside the top group
+only**:
+
+| Case | Result |
+|---|---|
+| Eligible and in the top group | Selected (`Ranked.Current`, ranking[0]) |
+| Eligible, outside the top group | Normal winner; the order outside the group is by score, unchanged |
+| Rejected by Filter, or not in the snapshot | Normal winner |
+| Same UUID on another Node | No match (both fields are compared) |
+
+Scores, rejections and the top group never change, only the order
+inside the group; with tolerance 0 the placement wins exact ties only.
+`Validate`: both fields or neither, without surrounding whitespace;
+a placement that matches no candidate is valid.
+
+### Request Contract (questions 2 and 3)
+
+`scheduling.PlacementSpec` is the external form, for the Week 11
+custom resource (plain Go, no Kubernetes types):
+
+| Field | Rule |
+|---|---|
+| `MemoryRequestMiB *int64` | Required: nil is `ErrInvalidRequest`; `0` is the explicit "no memory requirement"; whole MiB |
+| `MaxTemperatureCelsius`, `MaxUtilizationPercent` | nil takes 80 / 90; an explicit 0 is not replaced and fails validation |
+| `MaxTelemetryAge` | 0 takes 2 m |
+| `TieBreakKey` | Empty takes the fallback key passed to `Request(fallbackKey)`, for example the object UID |
+| `ScoreTolerance`, `CurrentPlacement` | As `Request` |
+
+`PlacementSpec.Request` validates the result. The internal `Request`
+keeps `0` = not asked (Week 8 decision 1), which has the same effect.
+Tolerations are left out until the snapshot evaluates taints (Week 11).
+The command flag defaults now use the same `Default*` constants.
+
+### Report, Log and Command
+
+| Item | Change |
+|---|---|
+| Fixture and report request | Optional `currentPlacement: {nodeName, gpuUUID}`; text request line `, current node/gpu` |
+| `RankedGPU.current` | JSON only, omitted when false |
+| Text NOTE | `selected, current placement`; `current placement, outside the top group` |
+| Summary | `It is the current placement, kept inside the top group of N (best score S).`; when not kept: outside the top group (with its score), rejected (with the reason), or not in the snapshot |
+| Log line | `currentKept` (bool) only when a placement was given and a GPU was selected; the placement itself is not logged. Key bound 17, 18 with a placement |
+| Decision command | `-current-node`, `-current-gpu`; both or neither (exit 2 before any Node list) |
+| New fixture | `current-placement`: tolerance 2, the current GPU 0.7 below the best is kept although the key alone picks another; 18 fixtures |
+
+### Measurement
+
+`testdata/reports/smoothing.txt` gained two rows: the rescan passes the
+first winner as the current placement. Busy clusters, GPU winner
+changes between two decisions one scrape apart:
+
+| Configuration | N=1 | N=4 (1 m window) |
+|---|---|---|
+| Key, tolerance 0 | 12.2 % | 3.1–6.2 % |
+| Key, tolerance 0, placement | 9.5 % | 2.5–5.7 % |
+| Key, tolerance 2 | 10.5 % | 3.3–5.4 % |
+| Key, tolerance 2, placement | 5.3 % | 1.6–2.2 % |
+
+Ranges are noise–drift. On idle clusters the placement only helps at
+tolerance 0 (36.5–36.8 % at N=4, from 38.0–38.4 %). A tolerance of 2
+already keeps idle winners (0–6.1 %), and the remaining drift flips
+happen when the winner leaves the top group, where the placement
+does not apply. `TestCurrentPlacementNeverFlipsMore` checks both
+scenarios, both models, tolerance 0 and 2 and every window: with the
+placement, the winner never changes more often.
+
+Result: no separate stickiness margin is needed (question 4 stays as
+proposed). Window and placement together halve the busy flip rate
+only with a tolerance.
+
+### Tests (Day 4)
+
+| Test | Proves |
+|---|---|
+| `TestSelectCurrentPlacement` | Kept in a tie and within the tolerance; not kept below the best, outside the tolerance, when rejected, when missing, for a UUID on another Node; scores, top group and rejections unchanged |
+| `TestRankCurrentPlacementOnlyMovesInsideTopGroup`, `…OrderIndependent` | Order outside the group is unchanged; 120 permutations give one order |
+| `TestSelectRankingMatchesFilterAndRank`, `TestSelectNothingEligibleHasEmptyRanking` | The engine contract that `Explain` used to check |
+| `TestRequestValidate` (6 new cases) | Half, padded or blank placements rejected |
+| `TestPlacementSpecRequest` | Required memory, defaults, explicit zero limit kept, fallback key, tolerance without any key |
+| `TestExplainCurrentPlacement` | Summary, NOTE, request line and `currentKept` for kept, outside, rejected, missing, only GPU |
+| `TestRunRejectsInconsistentEngine` | Rewritten for the self-consistency checks |
+| `TestRunCurrentPlacement`, `TestRunUsageErrors` | Flags in log, JSON and text; half placement exits 2 before any Node list |
+| `current-placement` fixture | Golden report, shuffles, bias report row |
+
+## Day 5 — Metrics, Review and Regression
+
+Status: **done 12/23** (planned 12/19).
+
+### Metrics
+
+`simulation.NewSchedulingMetrics(reg)` registers the collectors;
+`Observe(report, duration)` is safe on a nil receiver. It lives in
+`simulation` because it reads the explained `Report` (cause, reasons,
+top group), like `LogValues`.
+
+| Metric | Type | Labels | Recorded |
+|---|---|---|---|
+| `hymio_gpu_scheduling_decisions_total` | counter | `result` (`selected`, `no_selection`), `cause` (`none` or a no-selection cause) | Every decision; at most 5 series |
+| `hymio_gpu_scheduling_rejections_total` | counter | `reason` | Per rejected candidate; at most 11 series |
+| `hymio_gpu_scheduling_candidates`, `…_eligible_candidates` | histogram | none | Every decision; buckets 0, 1, 2, 4, …, 256 |
+| `hymio_gpu_scheduling_selected_score` | histogram | none | Selected; buckets 10, 20, …, 100 |
+| `hymio_gpu_scheduling_decision_margin` | histogram | none | Selected with a runner-up; buckets 0, 0.5, 1, 2, 5, 10, 25; negative with a tolerance or kept placement |
+| `hymio_gpu_scheduling_top_group_size` | histogram | none | Selected; buckets 1, 2, 4, …, 64 |
+| `hymio_gpu_scheduling_decision_duration_seconds` | histogram | none | Every decision |
+
+`decision_duration_seconds` measures the whole decision, including the
+Node list and the snapshot, because the Day 2 benchmarks show that the
+engine (below 1 ms at 512 candidates) is never the cost. Buckets 1 ms
+to 60 s (`DecisionDurationBuckets`): 20–45 ms at 3 Nodes, about 2 s at
+100 Nodes, and the command's 1 m budget as the last bucket.
+
+There are no gauges, no Node or GPU labels and no memory metrics (the
+Week 7 rules). The decision command registers the metrics in its own
+registry. With `-format json` it prints them as a `metrics` list
+(counter `value`; histogram `count` and `sum`). Nothing is served
+before Day 3 question 1 is decided.
+
+### Tests (Day 5)
+
+| Test | Proves |
+|---|---|
+| `TestSchedulingMetricsObserve` | Counters and histogram count and sum for a selection, a `TelemetryUnavailable` no-selection and a kept placement (negative-margin case) |
+| `TestSchedulingMetricsNilSafe` | Nil receiver records nothing |
+| `TestSchedulingMetricsCardinality` | All 18 fixtures: only `result`, `cause`, `reason` labels; ≤ 5 decision and ≤ 11 rejection series; no gauges |
+| `TestRunJSONMetrics`, `TestRunMetricsOnlyInJSON` | The command's JSON metrics for the demo cluster; none in log or text |
+
+## Week 10 Review (Day 5)
+
+Delivered:
+
+| Day | Commit | Content |
+|---|---|---|
+| 1 (12/15) | `d53441a`, `875b588` | Smoothing and query change |
+| 2 (12/15) | `e2e9b69` | Benchmarks, mock exporter jitter and spike; **kind run open** |
+| 3 (12/16) | `bc3fc51`, `c094066` | Decision API design (proposed; decisions pending) |
+| 4 (12/23) | this work | Current placement, `PlacementSpec`, ranking from the engine, command flags, placement measurement |
+| 5 (12/23) | this work | Scheduling metrics, review, regression |
+
+Regression (in `operator/`, 12/23):
+
+| Check | Result |
+|---|---|
+| `make test` | Pass (controller 86.5 %, scheduling 100 %, simulation 98.9 %, snapshot 100 %, telemetry 93.5 %, mock exporter 92.3 %, scheduling-sim 89.4 %, scheduling-decision 94.0 %) |
+| `go test -race -count=1 ./internal/... ./cmd/...` | Pass |
+| `go run ./cmd/scheduling-sim` on 18 fixtures | 18 PASS |
+| `make test-e2e` (kind) | **Not run**: Docker Desktop daemon not reachable (see finding 1) |
+| `make lint` | Fails on 69 reported issues, all pre-existing (68 on 12/15; the capped report varies) |
+| Full lint list, no per-linter cap | 92, unchanged; none in Week 10 Day 4–5 code |
+
+Findings:
+
+| # | Finding | Action |
+|---|---|---|
+| 1 | No kind run this week: after the 12/16 disk-full crash the Docker Desktop backend (running since 12/10) never came back and does not expose its socket; disk now has 58 GiB free | Restart Docker Desktop, then run the Day 2 scenarios and `make test-e2e` first in Week 11 |
+| 2 | Day 4 implements the Day 3 proposals for questions 2–4 while the decisions are still pending | Decide the six Day 3 questions before Week 11 starts; a change to 3 or 4 is one function (`PlacementSpec.Request`, `Rank` step 0) |
+| 3 | The placement halves busy flips only with a tolerance; at tolerance 0 it removes 8–22 % of them | Use with a tolerance; no stickiness margin |
+| 4 | Days 4–5 ran a week late (disk outage) | Week 11 plan should start with the carried-over kind work |
+
+Carried over to Week 11: the Day 2 kind validation (smoothing,
+rollout, removed exporter, spike, Prometheus down, flip rate) plus a
+current-placement check and the JSON metrics in kind; `make test-e2e`;
+Day 3 decisions; then `GPUPlacementRequest`, tolerations and claims as
+proposed in Day 3 question 6.
