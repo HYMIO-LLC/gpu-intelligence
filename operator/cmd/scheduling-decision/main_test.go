@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
 )
 
@@ -776,5 +777,69 @@ func TestRunCurrentPlacement(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRunJSONMetrics(t *testing.T) {
+	server := prometheusServer(t, demoSeries, http.StatusOK)
+	r := runWith(t, demoNodes(), promFlag, server.URL, formatFlag, jsonFormat, "-memory-request-mib", "8192")
+	if r.code != exitSelected {
+		t.Fatalf("exit code = %d; stderr:\n%s", r.code, r.stderr)
+	}
+	var out struct {
+		Metrics []metricSeries `json:"metrics"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]string{}
+	for _, m := range out.Metrics {
+		key := m.Name
+		if len(m.Labels) > 0 {
+			key += fmt.Sprint(m.Labels)
+		}
+		switch {
+		case m.Value != nil:
+			got[key] = fmt.Sprint(*m.Value)
+		case m.Count != nil:
+			got[key] = fmt.Sprintf("count=%d", *m.Count)
+			if m.Name != "hymio_gpu_scheduling_decision_duration_seconds" {
+				got[key] += fmt.Sprintf(" sum=%g", *m.Sum)
+			}
+		}
+	}
+	// kind-worker2 is the only eligible GPU; kind-worker3 lacks memory.
+	decisions := "hymio_gpu_scheduling_decisions_total" +
+		fmt.Sprint(map[string]string{"cause": "none", "result": "selected"})
+	rejections := "hymio_gpu_scheduling_rejections_total" +
+		fmt.Sprint(map[string]string{"reason": scheduling.ReasonInsufficientMemory})
+	want := map[string]string{
+		decisions:                         "1",
+		rejections:                        "1",
+		"hymio_gpu_scheduling_candidates": "count=1 sum=2",
+		"hymio_gpu_scheduling_eligible_candidates":       "count=1 sum=1",
+		"hymio_gpu_scheduling_selected_score":            "count=1 sum=79",
+		"hymio_gpu_scheduling_top_group_size":            "count=1 sum=1",
+		"hymio_gpu_scheduling_decision_margin":           "count=0 sum=0",
+		"hymio_gpu_scheduling_decision_duration_seconds": "count=1",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("metrics = %v, want exactly %v", got, want)
+	}
+}
+
+func TestRunMetricsOnlyInJSON(t *testing.T) {
+	server := prometheusServer(t, demoSeries, http.StatusOK)
+	for _, format := range []string{logFormat, textFormat} {
+		r := runWith(t, demoNodes(), promFlag, server.URL, formatFlag, format)
+		if strings.Contains(r.stdout, "hymio_gpu_scheduling_") {
+			t.Fatalf("%s output contains metrics:\n%s", format, r.stdout)
+		}
 	}
 }

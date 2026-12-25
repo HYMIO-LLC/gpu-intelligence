@@ -27,6 +27,10 @@
 // decision log fields of the simulation runner plus the telemetry
 // window and the Node counts per snapshot state.
 //
+// The json format also prints the hymio_gpu_scheduling_* metrics of
+// this one decision, recorded into a registry of the command's own:
+// nothing is served. Histograms are printed as count and sum.
+//
 // When there are no candidates and at least one Node's telemetry fetch
 // failed, the no-selection cause is TelemetryUnavailable rather than
 // NoCandidates, which is kept for a cluster without GPU telemetry.
@@ -54,6 +58,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/simulation"
@@ -128,6 +135,10 @@ func run(
 		return exitError
 	}
 
+	registry := prometheus.NewRegistry()
+	metrics := simulation.NewSchedulingMetrics(registry)
+	started := time.Now()
+
 	ctx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
 
@@ -151,6 +162,11 @@ func run(
 		return exitError
 	}
 	d := decision{snap: snap, report: withSnapshotCause(report, snap), window: opts.window}
+	metrics.Observe(d.report, time.Since(started))
+	if d.metrics, err = gatherMetrics(registry); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exitError
+	}
 
 	write := map[string]func(io.Writer, decision) error{
 		"log":  writeLog,
@@ -170,9 +186,53 @@ func run(
 
 // decision is one explained live decision and its inputs.
 type decision struct {
-	snap   snapshot.Snapshot
-	report simulation.Report
-	window time.Duration
+	snap    snapshot.Snapshot
+	report  simulation.Report
+	window  time.Duration
+	metrics []metricSeries
+}
+
+// metricSeries is one series of the decision's metrics: Value for a
+// counter, Count and Sum for a histogram.
+type metricSeries struct {
+	Name   string            `json:"name"`
+	Labels map[string]string `json:"labels,omitempty"`
+	Value  *float64          `json:"value,omitempty"`
+	Count  *uint64           `json:"count,omitempty"`
+	Sum    *float64          `json:"sum,omitempty"`
+}
+
+// gatherMetrics flattens the registry into series, sorted by name and
+// then labels as Gather returns them.
+func gatherMetrics(reg prometheus.Gatherer) ([]metricSeries, error) {
+	families, err := reg.Gather()
+	if err != nil {
+		return nil, fmt.Errorf("failed to gather metrics: %w", err)
+	}
+	var out []metricSeries
+	for _, f := range families {
+		for _, m := range f.GetMetric() {
+			s := metricSeries{Name: f.GetName()}
+			for _, l := range m.GetLabel() {
+				if s.Labels == nil {
+					s.Labels = map[string]string{}
+				}
+				s.Labels[l.GetName()] = l.GetValue()
+			}
+			switch f.GetType() {
+			case dto.MetricType_COUNTER:
+				v := m.GetCounter().GetValue()
+				s.Value = &v
+			case dto.MetricType_HISTOGRAM:
+				count, sum := m.GetHistogram().GetSampleCount(), m.GetHistogram().GetSampleSum()
+				s.Count, s.Sum = &count, &sum
+			default:
+				continue // the scheduling metrics are counters and histograms only
+			}
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // withSnapshotCause tells "every telemetry fetch failed" apart from a
@@ -336,6 +396,7 @@ type output struct {
 	Ranking          []simulation.RankedGPU   `json:"ranking"`
 	Rejected         []simulation.RejectedGPU `json:"rejected"`
 	Reasons          map[string]int           `json:"reasons"`
+	Metrics          []metricSeries           `json:"metrics"`
 }
 
 func writeJSON(w io.Writer, d decision) error {
@@ -353,6 +414,7 @@ func writeJSON(w io.Writer, d decision) error {
 		Ranking:          r.Ranking,
 		Rejected:         r.Rejected,
 		Reasons:          r.Reasons,
+		Metrics:          d.metrics,
 	}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to encode decision: %w", err)
