@@ -1,9 +1,11 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/15 (Week 10 Day 1). Describes what is implemented
-(v0.2, the Week 9 identity rule, the Node snapshot adapter, the
-read-only decision command and telemetry smoothing), and where later
-weeks plug in.
+Status as of 12/24 (Week 11 Day 3). Describes what is implemented
+(v0.2 with claimed memory, the Week 9 identity rule, the Node snapshot
+adapter with tolerations, the read-only decision command, telemetry
+smoothing and the `explain` package), and where later weeks plug in.
+The `GPUPlacementRequest` API exists; its controller follows in Week
+11 Day 4.
 
 Related documents:
 
@@ -15,7 +17,7 @@ Related documents:
 | `docs/design/week7/scheduling-v0.2-design.md` | v0.2 scoring and tie-break contract, validation results |
 | `docs/design/week8/capacity-model.md` | Week 8 log: v0.2 implementation, capacity model |
 | `docs/design/week9/node-snapshot.md` | Week 9 log: Node/GPU identity, Node snapshot, decision command, smoothing proposal |
-| `docs/design/week10/decision-api.md` | Week 10 log: smoothing and query change, decision API design (approved 12/25), current placement, metrics |
+| `docs/design/week10/decision-api.md` | Week 10 log: smoothing and query change, decision API design (approved 12/24), current placement, metrics |
 | `docs/design/week11/placement-requests.md` | Week 11 plan and design: `GPUPlacementRequest`, claims, tolerations |
 | `docs/architecture/*` | System diagrams (Oct). They do not yet show the scheduling subsystem |
 
@@ -39,7 +41,7 @@ reserves GPUs or modifies Kubernetes objects.
                  └───────────────┬────────────────────────────┘
                                  │ []Candidate, Request, now = TakenAt
  ┌───────────────────────┐       │       ┌───────────────────────────┐
- │ cmd/scheduling-sim    │       │       │ internal/simulation        │
+ │ cmd/scheduling-sim    │       │       │ internal/simulation (fixt.)│
  │ CLI: text/json/log    │──────►│◄──────│ Fixture → Candidates       │
  └───────────────────────┘       │       │ Run → Report, LogValues    │
                                  ▼       └───────────────────────────┘
@@ -59,8 +61,11 @@ reserves GPUs or modifies Kubernetes objects.
 ```
 
 Dependency rule: arrows point down only. `scheduling` imports
-`telemetry` only; `simulation` imports `scheduling` and `telemetry`;
-`snapshot` imports `scheduling`, `telemetry` and the `corev1` types.
+`telemetry` only; `explain` imports `scheduling`, `telemetry` and the
+Prometheus client library; `simulation` imports `explain`,
+`scheduling` and `telemetry`; `snapshot` imports `scheduling`,
+`telemetry`, the `corev1` types and `logr` (for
+`Toleration.ToleratesTaint`).
 No `internal` package imports controller-runtime or the Kubernetes
 client; only `cmd/scheduling-decision` uses client-go, for the Node
 list.
@@ -70,17 +75,18 @@ This keeps the decision logic testable without a cluster.
 |---|---|---|
 | `internal/telemetry` | GPU sample model, structural validation, Prometheus query client | Decide health or placement |
 | `internal/scheduling` | Request validation, fail-closed filtering, scoring, ranking, deterministic selection | Do IO, keep state, read the clock, touch Kubernetes |
-| `internal/simulation` | Load fixtures, run the engine, explain decisions, check expectations, decision log fields | Be imported by the manager; invent capacity numbers |
-| `internal/snapshot` | Decide which listed Nodes can receive workloads, fetch their telemetry, return candidates and the time to evaluate them at | List or modify Kubernetes objects; filter or repair samples; return a partial snapshot after `ctx` ends |
+| `internal/explain` | Explain a decision: ranking and rejection rows, summary, no-selection cause, text report, decision log fields, `hymio_gpu_scheduling_*` metrics (Week 11 Day 3) | Load fixtures; import controller-runtime; decide placement |
+| `internal/simulation` | Load fixtures, run the engine through `explain`, check expectations, analyses | Be imported by the manager; invent capacity numbers |
+| `internal/snapshot` | Decide which listed Nodes can receive workloads (including the request's tolerations against `NoSchedule`/`NoExecute` taints), fetch their telemetry, return candidates and the time to evaluate them at | List or modify Kubernetes objects; filter or repair samples; return a partial snapshot after `ctx` ends |
 | `cmd/scheduling-sim` | CLI around `simulation` | Contact Kubernetes or Prometheus; ship in the manager image |
-| `cmd/scheduling-decision` | Live decision: Node list, snapshot, `simulation.Explain`, log/JSON/text output | Call the API for anything but a Node list; reserve, bind or write; ship in the manager image |
+| `cmd/scheduling-decision` | Live decision: Node list, snapshot, `explain.Explain`, log/JSON/text output | Call the API for anything but a Node list; reserve, bind or write; ship in the manager image |
 
 ## Decision Pipeline
 
 ```
 Request ──► Validate ──► invalid ──────────────► error (ErrInvalidRequest)
                 │
-Candidates ─────┴─► Filter (7 ordered checks, 4 more for a memory request; fail closed)
+Candidates ─────┴─► Filter (7 ordered checks, 5 more for a memory request; fail closed)
                        ├─► Rejections: one reason each, sorted
                        └─► Eligible, sorted by NodeName, GPUUUID
                                │
@@ -113,28 +119,29 @@ These held in v0.1 and hold in v0.2:
    input order.
 4. `Found=false` is not an error. An invalid request is.
 5. Scores are finite and within [0, 100].
-6. Only the free memory reading decides admission, and only when the
-   request states a memory need. Unknown capacity is never treated as
-   enough. Used memory is never treated as free capacity, and memory
-   never changes the score.
+6. Only the free memory reading, less the memory already claimed on
+   the GPU, decides admission, and only when the request states a
+   memory need. Unknown capacity and invalid claim values are never
+   treated as enough. Used memory is never treated as free capacity,
+   and neither memory nor claims change the score.
 7. Stateless and safe for concurrent use.
 
 ## Explanation Layer
 
-`simulation.Explain` turns a Decision into a `Report`; `simulation.Run`
-adds the fixture expectations to it:
+`explain.Explain` turns a Decision into a `Report`; `simulation.Run`
+embeds it in a fixture report with the fixture name and expectations:
 
 | Output | Content |
 |---|---|
-| Ranking | Every eligible GPU with rank, score, inputs; free memory when memory was requested |
+| Ranking | Every eligible GPU with rank, score, inputs; free memory (and claimed memory, JSON only) when memory was requested |
 | Rejected | Every rejected candidate with reason and a detail string |
 | Summary | One sentence: winner and margin or tie, or no-selection reason counts |
-| No-selection cause | `NoCandidates`, `TelemetryUnavailable` (includes `UnknownMemoryCapacity`), `LimitsExceeded` (includes `InsufficientMemory`), `Mixed` |
+| No-selection cause | `NoCandidates`, `TelemetryUnavailable` (includes `UnknownMemoryCapacity` and `InvalidClaim`), `LimitsExceeded` (includes `InsufficientMemory`), `Mixed` |
 | Expectation | Comparison with the fixture's expected outcome |
 | `LogValues()` | One bounded structured log line per decision (≤ 17 keys, including `memoryRequestMiB`; `fixture` omitted for live decisions); the tie-break key and per-GPU memory are not logged |
 
-The runner builds its ranking with `scheduling.Rank` and refuses to
-explain a decision that disagrees with it, so other `Engine`
+The ranking is the engine's own (`Decision.Ranking`); `Explain`
+refuses a decision that contradicts itself, so other `Engine`
 implementations are still checked.
 
 ## Test Layers
@@ -164,8 +171,8 @@ implementations are still checked.
 | 9 | Read-only decision demo in kind, no Pod binding (done, Day 4; `docs/e2e/week9/day4`) | e2e docs, mock exporter |
 | 9 | Smoothing: 1 m window for temperature and utilization, peak temperature for the limit, conservative memory, scrape-time `ObservedAt`, opt-in per client (proposed Day 5, approved 12/12, see `week9/node-snapshot.md`) | design |
 | 10 | Smoothing and query change: opt-in `PrometheusClient.Window`, peak temperature limit in Filter, `-telemetry-window` (default 1m), `TelemetryUnavailable` when fetches failed (done, Day 1; see `week10/decision-api.md`) | `telemetry`, `scheduling`, `simulation`, `cmd/scheduling-decision` |
-| 10 | Benchmarks (Day 2); decision API design (Day 3, approved 12/25); current placement, `PlacementSpec` with required memory and fallback tie-break key, ranking from the engine (Day 4); `hymio_gpu_scheduling_*` metrics in the decision command (Day 5); kind validation carried over | `scheduling`, `simulation`, `cmd/scheduling-decision` |
-| 11 | `GPUPlacementRequest` CRD and leader-only controller, claims in the request status (ledger rebuilt per decision), tolerations in the snapshot, engine v0.3 `ClaimedMiB`, explanation moved to `internal/explain` (planned and designed Days 1–2, approved 12/25; see `week11/placement-requests.md`) | `api`, `controller`, `scheduling`, `snapshot`, `explain`, `claims` |
+| 10 | Benchmarks (Day 2); decision API design (Day 3, approved 12/24); current placement, `PlacementSpec` with required memory and fallback tie-break key, ranking from the engine (Day 4); `hymio_gpu_scheduling_*` metrics in the decision command (Day 5); kind validation carried over | `scheduling`, `simulation`, `cmd/scheduling-decision` |
+| 11 | `GPUPlacementRequest` CRD and leader-only controller, claims in the request status (ledger rebuilt per decision), tolerations in the snapshot, engine v0.3 `ClaimedMiB`, explanation moved to `internal/explain` (planned and designed Days 1–2, approved 12/24; `explain` split, engine v0.3, tolerations and API types done Day 3; see `week11/placement-requests.md`) | `api`, `controller`, `scheduling`, `snapshot`, `explain`, `claims` |
 | 12 | Fault injection and degraded modes | tests, docs |
 
 ## Known Gaps

@@ -2,17 +2,17 @@
 
 ## Schedule
 
-Status: Days 1–2 done 12/25 (planned 12/21–12/22; Week 10 Days 4–5
+Status: Days 1–3 done 12/24 (planned 12/21–12/23; Week 10 Days 4–5
 ran until 12/23). Days 3–5 and the Day 2 decisions **approved
-12/25**; the schedule is kept and the late start is caught up within
+12/24**; the schedule is kept and the late start is caught up within
 the week. Dates follow the calendar week, as in
 Week 10 (Monday to Thursday, then Saturday).
 
 | Day | Date | Work | Commit type |
 |---|---|---|---|
-| 1 | 12/21 | Week 11 plan: Week 10 Day 3 decisions recorded (approved 12/25), scope, carried-over work, schedule (done 12/25) | `docs` |
-| 2 | 12/22 | Design: `GPUPlacementRequest` API, controller, claims ledger, tolerations in the snapshot, explanation package, test plan (done 12/25) | `docs` |
-| 3 | 12/23 | Explanation package split; engine v0.3 (`ClaimedMiB`, `InvalidClaim`); tolerations in the snapshot and the decision command; `GPUPlacementRequest` types and generated manifests | `feat` |
+| 1 | 12/21 | Week 11 plan: Week 10 Day 3 decisions recorded (approved 12/24), scope, carried-over work, schedule (done 12/24) | `docs` |
+| 2 | 12/22 | Design: `GPUPlacementRequest` API, controller, claims ledger, tolerations in the snapshot, explanation package, test plan (done 12/24) | `docs` |
+| 3 | 12/23 | Explanation package split; engine v0.3 (`ClaimedMiB`, `InvalidClaim`); tolerations in the snapshot and the decision command; `GPUPlacementRequest` types and generated manifests (done 12/24) | `feat` |
 | 4 | 12/24 | `GPUPlacementRequest` controller on the leader: decide once, claim in status, TTL cleanup, metrics on the manager; envtest | `feat` |
 | 5 | 12/26 | kind validation (Week 10 Day 2 scenarios plus placement requests), `make test-e2e`; Week 11 review and regression | `test`, `docs` |
 
@@ -22,7 +22,7 @@ Week 10 (Monday to Thursday, then Saturday).
 
 | Input | Source |
 |---|---|
-| Six decision API decisions, **approved 12/25** as proposed | `week10/decision-api.md`, Day 3 |
+| Six decision API decisions, **approved 12/24** as proposed | `week10/decision-api.md`, Day 3 |
 | Claims design (leader-serialized ledger, `ClaimTTL`, fail-closed rules) | `week8/capacity-model.md`, Day 5 |
 | `PlacementSpec` (required memory, defaults, fallback tie-break key), current placement, `Decision.Ranking` | Week 10 Day 4 |
 | `hymio_gpu_scheduling_*` metrics, nil-safe, bounded labels | Week 10 Day 5 |
@@ -76,7 +76,7 @@ Not in Week 11:
 ## Day 2 — Design
 
 Document only. Sections marked "decision" are listed in Decisions
-at the end (approved 12/25).
+at the end (approved 12/24).
 
 ### Purpose Change
 
@@ -299,7 +299,7 @@ the release.
 | controller | Metrics | Isolated registry; one decision per request; nil metrics safe |
 | kind (Day 5) | Week 10 Day 2 scenarios; `kubectl apply` of a request and `kubectl get gpr`; claim visible; second request avoids the claimed memory; TTL deletion with a short TTL; `/metrics` shows `hymio_gpu_scheduling_*` | End to end, recorded in `docs/e2e/week11/day5/` |
 
-### Decisions (12/25)
+### Decisions (12/24)
 
 Decisions 1–5 approved as proposed; decision 6 changed: the schedule
 is kept.
@@ -312,3 +312,69 @@ is kept.
 | 4 | API number types | Integer `scoreTolerance` (whole points) and limits; `score` in status as a decimal string |
 | 5 | Controller without Prometheus | Not set up when `PROMETHEUS_URL` is empty; own telemetry client with a 1m window; flags `--placement-telemetry-window`, `--claim-ttl` |
 | 6 | Schedule | **Unchanged**: Days 3–5 as planned; the late start is caught up within the week; Week 12 (fault injection) is not moved |
+
+## Day 3 — Explanation, Claims, Tolerations and API Types
+
+Status: **done 12/24** (planned 12/23). Implements the Day 2 design
+for these four parts; the controller and `internal/claims` follow on
+Day 4.
+
+### Explanation Package (decision 1)
+
+| Item | Change |
+|---|---|
+| `internal/explain` | `Explain(candidates, req, now, engine)`, `Report`, `RankedGPU`, `RejectedGPU`, causes, `Reasons` (Filter order), `Request`/`Placement`/`Duration` (report form), `RequestFrom`, `Request.Scheduling`, `WriteText` (was `simulation.WriteDecisionText`), `LogValues`, `DecisionLogMessage`, `SchedulingMetrics` |
+| `simulation.Report` | Embeds `explain.Report` between `Fixture` and `Expectation`, so the JSON field order is unchanged; `LogValues` puts `fixture` first, as before |
+| `simulation` | Keeps `Explain(name, …)` as a thin wrapper, `Run`, fixture `WriteText`/`WriteJSON`, expectations; `Request`, `Placement`, `Duration` are aliases of the `explain` types |
+| Commands | `scheduling-decision` uses `explain` only; `scheduling-sim` still uses `simulation` |
+| Check | All 18 existing report goldens, the command tests and the JSON golden passed unchanged after the move, before any v0.3 change |
+
+### Engine v0.3
+
+| Item | Change |
+|---|---|
+| `Candidate.ClaimedMiB` | Memory claimed on the GPU, set by the caller; 0 = none |
+| Filter | Memory steps are now 8–12: free reading present, not future, not stale, **11 `ClaimedMiB` finite and ≥ 0 else `InvalidClaim`**, 12 `free − claimed ≥ request` else `InsufficientMemory`. Only with a memory request |
+| Order | `InvalidClaim` comes after the free reading's presence and freshness, so a GPU without a usable free reading keeps `UnknownMemoryCapacity`/`StaleTelemetry` (the more useful reason); the Day 2 table said "before the memory check" |
+| Explanation | Detail `free 24000 MiB, claimed 16000 MiB, available 8000 MiB below request 16000 MiB`; `claimed memory NaN MiB is not a finite, non-negative amount`; ranking rows carry `claimedMiB` (JSON only) |
+| Fixture | Optional `claimedMiB` per GPU (accepts `"NaN"`, `"+Inf"`); new fixture `claims` (19 in total), golden report, one new `bias-stability` row |
+
+### Tolerations
+
+| Item | Change |
+|---|---|
+| `snapshot.Builder.Build(ctx, nodes, tolerations)` | New state `Untolerated` after Terminating, Unschedulable, NotReady; `NoSchedule`/`NoExecute` only; comparison operators disabled; message names the first untolerated taint |
+| Decision command | Repeated `-toleration key[=value]:Effect`; unknown effects, a missing `:` and `=value` without a key are usage errors |
+
+### API Types
+
+`kubebuilder create api --kind GPUPlacementRequest --resource
+--controller=false` added `PROJECT`, the sample and the admin, editor
+and viewer roles; `make manifests generate` the CRD and deepcopy.
+Fields as in the Day 2 table, plus `memoryRequestMiB` maximum 1048576
+(`scheduling.MaxMemoryRequestMiB`). The status claim type is named
+`GPUMemoryClaim`; it is a status field, not a resource (Week 10
+decision 5). `role.yaml` is unchanged until the controller's RBAC
+markers land on Day 4.
+
+### Tests
+
+| Test | Proves |
+|---|---|
+| `TestFilterClaims`, `TestFilterClaimsIgnoredWithoutMemoryRequest`, `TestSelectClaimsDoNotChangeScore` | Boundaries, invalid values, order against other checks, no effect without a memory request or on the score |
+| `TestSelectClaimsPreventDoubleAllocation` | The Week 8 two-decision example: oversubscribed without claims, `InsufficientMemory` with them |
+| `claims` fixture | Golden report, 200 shuffles, bias row |
+| `explain` tests | Summary cases, claims on rows and details, request JSON round trip, text, log values, metrics, nil safety, inconsistent engines, current placement (moved from `simulation`) |
+| `TestBuildTolerations` | Effects, `Equal`/`Exists`, empty key, other effect, first untolerated taint named, `tolerationSeconds`, `Gt` fails closed, cordoned and not-ready Nodes keep their states, untolerated Nodes not fetched |
+| `TestTolerationsFlag`, `TestRunTolerations` | Flag parsing; a tainted winner skipped without a toleration and selected with one |
+| `GPUPlacementRequest CRD Validation` (envtest, 12 specs) | Defaults; missing `memoryRequestMiB`; out-of-range fields; placement without GPU; 33 tolerations; spec immutable while status updates |
+
+### Regression (in `operator/`, 12/24)
+
+| Check | Result |
+|---|---|
+| `make test` | Pass (controller 86.5 %, explain 93.2 %, scheduling 100 %, simulation 97.7 %, snapshot 100 %, telemetry 93.5 %, mock exporter 92.3 %, scheduling-sim 89.4 %, scheduling-decision 94.7 %) |
+| `go test -race -count=1` on `scheduling`, `explain`, `simulation`, `snapshot`, `cmd/...` | Pass |
+| `go run ./cmd/scheduling-sim` on 19 fixtures | 19 PASS |
+| `make lint` | Fails on pre-existing issues only |
+| Full lint list, no per-linter cap | 92, unchanged; none in Day 3 code |

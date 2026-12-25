@@ -8,7 +8,7 @@ Status: Day 1 done one day late (planned 12/14, committed 12/15); Days 2–5 **a
 |---|---|---|---|
 | 1 | 12/14 | Smoothing and query change (Week 9 Day 5 decisions 1–7) in the telemetry client, Filter, explanation and decision command (done 12/15, `875b588`) | `feat` |
 | 2 | 12/15 | kind validation of smoothing; fetch-cost and engine benchmarks as a baseline (benchmarks done 12/15, `e2e9b69`; kind run carried over to next week: disk full) | `test` |
-| 3 | 12/16 | Decision API design: where decisions are served, request contract, `TieBreakKey` source, current placement, claims open questions (proposed 12/16, approved 12/25) | `docs` |
+| 3 | 12/16 | Decision API design: where decisions are served, request contract, `TieBreakKey` source, current placement, claims open questions (proposed 12/16, approved 12/24) | `docs` |
 | 4 | 12/17 | Request contract and current placement in `scheduling`; ranking exposed from `scheduling`; command flags (done 12/23) | `feat` |
 | 5 | 12/19 | Scheduling metrics from the Week 7 draft; Week 10 review and regression (done 12/23) | `feat`, `docs` |
 
@@ -227,7 +227,7 @@ dominated by Prometheus (tens of milliseconds to seconds).
 
 ## Day 3 — Decision API Design
 
-Status: **proposed 12/16, approved 12/25** as proposed (all six
+Status: **proposed 12/16, approved 12/24** as proposed (all six
 decisions below). Document only; no code changes.
 
 Goal: decide how a caller asks for a GPU recommendation outside the
@@ -348,7 +348,7 @@ fails, the decision is not visible and nothing is claimed.
 | 11 | `GPUPlacementRequest` CRD and controller (leader only), tolerations in the snapshot, claims in status, envtest and kind validation |
 | 12 | Fault injection and degraded modes (planned for Week 11) |
 
-### Decisions (12/25)
+### Decisions (12/24)
 
 All six approved as proposed; implemented in Week 11
 (`week11/placement-requests.md`).
@@ -365,7 +365,7 @@ All six approved as proposed; implemented in Week 11
 ## Day 4 — Request Contract and Current Placement
 
 Status: **done 12/23** (planned 12/17). Built on the Day 3 proposals
-for questions 2–4, approved unchanged on 12/25. Nothing here depends on question 1.
+for questions 2–4, approved unchanged on 12/24. Nothing here depends on question 1.
 
 ### Ranking from `scheduling`
 
