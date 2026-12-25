@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/explain"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/simulation"
 )
@@ -111,7 +112,7 @@ func writeLog(w io.Writer, r simulation.Report) error {
 		},
 	}))
 	logger.Info(
-		simulation.DecisionLogMessage,
+		explain.DecisionLogMessage,
 		append(r.LogValues(), "expectationPassed", r.Expectation.Passed)...,
 	)
 	return nil

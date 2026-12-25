@@ -63,6 +63,15 @@ func (p Placement) matches(c Candidate) bool {
 // Candidate represents one GPU being considered for placement.
 type Candidate struct {
 	Sample telemetry.Sample
+
+	// ClaimedMiB is memory already promised to earlier decisions on
+	// this GPU and not yet released, in MiB. The caller computes it from
+	// its claims; the engine keeps no state. It is subtracted from the
+	// free memory reading before admission, only when the request
+	// states a memory need, and never changes the score. Zero means no
+	// claims. NaN, infinite or negative values reject the GPU with
+	// ReasonInvalidClaim.
+	ClaimedMiB float64
 }
 
 // Rejection describes why a candidate cannot be selected.

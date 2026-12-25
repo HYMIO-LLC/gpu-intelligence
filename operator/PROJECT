@@ -18,4 +18,12 @@ resources:
   kind: GPUHealthPolicy
   path: github.com/HYMIO-LLC/gpu-intelligence/operator/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  domain: hymio.dev
+  group: gpu
+  kind: GPUPlacementRequest
+  path: github.com/HYMIO-LLC/gpu-intelligence/operator/api/v1alpha1
+  version: v1alpha1
 version: "3"

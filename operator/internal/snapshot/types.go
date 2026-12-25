@@ -31,6 +31,10 @@ const (
 	// NodeTerminating means the Node has a deletion timestamp. Its
 	// telemetry is not fetched.
 	NodeTerminating NodeState = "Terminating"
+	// NodeUntolerated means the Node has a NoSchedule or NoExecute
+	// taint that the request does not tolerate. Its telemetry is not
+	// fetched.
+	NodeUntolerated NodeState = "Untolerated"
 	// NodeTelemetryFailed means the telemetry fetch failed or returned
 	// samples that do not belong to the Node. No sample from the Node
 	// is used.

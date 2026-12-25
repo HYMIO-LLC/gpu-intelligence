@@ -1,0 +1,346 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: gpuplacementrequests.gpu.hymio.dev
+spec:
+  group: gpu.hymio.dev
+  names:
+    kind: GPUPlacementRequest
+    listKind: GPUPlacementRequestList
+    plural: gpuplacementrequests
+    shortNames:
+    - gpr
+    singular: gpuplacementrequest
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Decided")].reason
+      name: Decided
+      type: string
+    - jsonPath: .status.selectedNode
+      name: Node
+      type: string
+    - jsonPath: .status.selectedGPU
+      name: GPU
+      type: string
+    - jsonPath: .status.score
+      name: Score
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          GPUPlacementRequest asks the GPU scheduling subsystem to recommend
+          one GPU for a workload. The recommendation and its memory claim are
+          in status; nothing is bound.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Spec is the request.
+            properties:
+              currentPlacement:
+                description: |-
+                  CurrentPlacement is the GPU the workload already uses. It is kept
+                  while it is eligible and within ScoreTolerance of the best score;
+                  it never makes an ineligible GPU eligible.
+                properties:
+                  gpuUUID:
+                    description: GPUUUID is the GPU UUID as DCGM reports it.
+                    maxLength: 128
+                    minLength: 1
+                    type: string
+                  nodeName:
+                    description: NodeName is the Kubernetes Node name.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - gpuUUID
+                - nodeName
+                type: object
+              maxTelemetryAge:
+                default: 2m
+                description: |-
+                  MaxTelemetryAge is the oldest usable telemetry reading. It must
+                  be longer than the controller's telemetry window; otherwise the
+                  request is decided as InvalidRequest.
+                type: string
+              maxTemperatureCelsius:
+                default: 80
+                description: MaxTemperatureCelsius is the highest eligible GPU temperature.
+                format: int32
+                maximum: 120
+                minimum: 1
+                type: integer
+              maxUtilizationPercent:
+                default: 90
+                description: MaxUtilizationPercent is the highest eligible GPU utilization.
+                format: int32
+                maximum: 100
+                minimum: 1
+                type: integer
+              memoryRequestMiB:
+                description: |-
+                  MemoryRequestMiB is the GPU memory the workload needs, in MiB.
+                  It is required: 0 states explicitly that the workload has no
+                  memory requirement, so free memory is not checked and nothing is
+                  claimed.
+                format: int64
+                maximum: 1048576
+                minimum: 0
+                type: integer
+              scoreTolerance:
+                default: 0
+                description: |-
+                  ScoreTolerance is the number of whole score points below the best
+                  score within which GPUs compete through the tie-break, so that
+                  equally suitable GPUs share the load.
+                format: int32
+                maximum: 100
+                minimum: 0
+                type: integer
+              tieBreakKey:
+                description: |-
+                  TieBreakKey identifies the workload for the tie-break, for
+                  example a Pod UID or namespace/name. Requests with the same key
+                  and the same telemetry get the same answer. Empty means the
+                  request's own metadata.uid.
+                maxLength: 253
+                type: string
+              tolerations:
+                description: |-
+                  Tolerations of the workload. Nodes with a NoSchedule or NoExecute
+                  taint that none of them tolerates are not considered. The Lt and
+                  Gt operators are not supported: such a request is decided as
+                  InvalidRequest.
+                items:
+                  description: |-
+                    The pod this Toleration is attached to tolerates any taint that matches
+                    the triple <key,value,effect> using the matching operator <operator>.
+                  properties:
+                    effect:
+                      description: |-
+                        Effect indicates the taint effect to match. Empty means match all taint effects.
+                        When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
+                      type: string
+                    key:
+                      description: |-
+                        Key is the taint key that the toleration applies to. Empty means match all taint keys.
+                        If the key is empty, operator must be Exists; this combination means to match all values and all keys.
+                      type: string
+                    operator:
+                      description: |-
+                        Operator represents a key's relationship to the value.
+                        Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
+                        Exists is equivalent to wildcard for value, so that a pod can
+                        tolerate all taints of a particular category.
+                        Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
+                      type: string
+                    tolerationSeconds:
+                      description: |-
+                        TolerationSeconds represents the period of time the toleration (which must be
+                        of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
+                        it is not set, which means tolerate the taint forever (do not evict). Zero and
+                        negative values will be treated as 0 (evict immediately) by the system.
+                      format: int64
+                      type: integer
+                    value:
+                      description: |-
+                        Value is the taint value the toleration matches to.
+                        If the operator is Exists, the value should be empty, otherwise just a regular string.
+                      type: string
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-type: atomic
+              ttlSecondsAfterDecided:
+                default: 3600
+                description: |-
+                  TTLSecondsAfterDecided is how long a decided request is kept
+                  before the controller deletes it. Deleting a request releases its
+                  memory claim.
+                format: int32
+                minimum: 0
+                type: integer
+            required:
+            - memoryRequestMiB
+            type: object
+            x-kubernetes-validations:
+            - message: spec is immutable; create a new request
+              rule: self == oldSelf
+          status:
+            description: Status is the decision.
+            properties:
+              claim:
+                description: |-
+                  Claim is the memory claimed for this request. It is set only when
+                  a GPU was selected and MemoryRequestMiB is above 0.
+                properties:
+                  expiresAt:
+                    description: ExpiresAt is the decision time plus the controller's
+                      claim TTL.
+                    format: date-time
+                    type: string
+                  gpuUUID:
+                    description: GPUUUID is the GPU UUID as DCGM reports it.
+                    maxLength: 128
+                    minLength: 1
+                    type: string
+                  memoryMiB:
+                    description: MemoryMiB is the request's MemoryRequestMiB.
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  nodeName:
+                    description: NodeName is the Kubernetes Node name.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - expiresAt
+                - gpuUUID
+                - memoryMiB
+                - nodeName
+                type: object
+              conditions:
+                description: |-
+                  Conditions hold the Decided condition. Decided=True is final: the
+                  request is never decided again.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              currentKept:
+                description: CurrentKept is true when CurrentPlacement was given and
+                  selected.
+                type: boolean
+              decidedAt:
+                description: |-
+                  DecidedAt is the time the telemetry snapshot was taken, which is
+                  the time the decision refers to.
+                format: date-time
+                type: string
+              noSelectionCause:
+                description: |-
+                  NoSelectionCause is NoCandidates, TelemetryUnavailable,
+                  LimitsExceeded or Mixed when nothing was selected.
+                type: string
+              nodeStates:
+                additionalProperties:
+                  format: int32
+                  type: integer
+                description: |-
+                  NodeStates counts Nodes by snapshot state, for example Included
+                  or Untolerated.
+                type: object
+              observedGeneration:
+                description: ObservedGeneration is the generation that was decided.
+                format: int64
+                type: integer
+              reasons:
+                additionalProperties:
+                  format: int32
+                  type: integer
+                description: Reasons counts rejected GPUs by rejection reason.
+                type: object
+              score:
+                description: |-
+                  Score is the selected GPU's score (0–100) with three decimals,
+                  for example "85.300".
+                type: string
+              selectedGPU:
+                description: |-
+                  SelectedGPU is the recommended GPU UUID; empty without a
+                  selection.
+                type: string
+              selectedNode:
+                description: SelectedNode is the recommended Node; empty without a
+                  selection.
+                type: string
+              summary:
+                description: Summary is one sentence explaining the decision.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

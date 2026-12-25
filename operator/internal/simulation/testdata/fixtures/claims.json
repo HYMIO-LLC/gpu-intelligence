@@ -1,0 +1,32 @@
+{
+  "name": "claims",
+  "description": "Memory request 16000 MiB with memory already claimed by earlier decisions (engine v0.3): claims are subtracted from the free reading before admission and never change the score. The best-scoring GPU is full once its claim is counted, a bad claim value rejects only its GPU, and available memory equal to the request passes.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m", "memoryRequestMiB": 16000},
+  "nodes": [
+    {
+      "name": "clm-node-a",
+      "gpus": [
+        {"uuid": "GPU-clma-0", "note": "best score, but the claim leaves 8000 MiB", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 10, "age": "15s"}, "memoryFreeMiB": {"value": 24000, "age": "15s"}, "claimedMiB": 16000, "expect": {"reason": "InsufficientMemory"}},
+        {"uuid": "GPU-clma-1", "note": "24000 MiB available after the claim", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "memoryFreeMiB": {"value": 40000, "age": "15s"}, "claimedMiB": 16000, "expect": {"score": 86.0}}
+      ]
+    },
+    {
+      "name": "clm-node-b",
+      "gpus": [
+        {"uuid": "GPU-clmb-0", "note": "available exactly the request", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 30, "age": "15s"}, "memoryFreeMiB": {"value": 32000, "age": "15s"}, "claimedMiB": 16000, "expect": {"score": 79.0}},
+        {"uuid": "GPU-clmb-1", "note": "NaN claim, would score best", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryFreeMiB": {"value": 32000, "age": "15s"}, "claimedMiB": "NaN", "expect": {"reason": "InvalidClaim"}}
+      ]
+    },
+    {
+      "name": "clm-node-c",
+      "gpus": [
+        {"uuid": "GPU-clmc-0", "note": "negative claim", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryFreeMiB": {"value": 32000, "age": "15s"}, "claimedMiB": -1, "expect": {"reason": "InvalidClaim"}},
+        {"uuid": "GPU-clmc-1", "note": "infinite claim", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryFreeMiB": {"value": 32000, "age": "15s"}, "claimedMiB": "+Inf", "expect": {"reason": "InvalidClaim"}},
+        {"uuid": "GPU-clmc-2", "note": "available one MiB below the request", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "memoryFreeMiB": {"value": 32000, "age": "15s"}, "claimedMiB": 16001, "expect": {"reason": "InsufficientMemory"}},
+        {"uuid": "GPU-clmc-3", "note": "no claim", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 40, "age": "15s"}, "memoryFreeMiB": {"value": 16000, "age": "15s"}, "expect": {"score": 72.0}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "clm-node-a", "selectedGPU": "GPU-clma-1", "score": 86.0}
+}

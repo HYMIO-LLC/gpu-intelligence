@@ -41,6 +41,7 @@ const (
 	ReasonTemperatureExceeded   = "TemperatureExceeded"
 	ReasonUtilizationExceeded   = "UtilizationExceeded"
 	ReasonUnknownMemoryCapacity = "UnknownMemoryCapacity"
+	ReasonInvalidClaim          = "InvalidClaim"
 	ReasonInsufficientMemory    = "InsufficientMemory"
 )
 
@@ -178,8 +179,10 @@ type FilterResult struct {
 //     treated as enough.
 //  9. Not future-dated (FutureTelemetry).
 //  10. Not older than MaxTelemetryAge (StaleTelemetry).
-//  11. MemoryFreeMiB >= MemoryRequestMiB, else InsufficientMemory.
-//     Equality passes; values are compared exactly.
+//  11. Candidate.ClaimedMiB is finite and >= 0, else InvalidClaim. A
+//     bad claim value rejects only its GPU and never admits it.
+//  12. MemoryFreeMiB - ClaimedMiB >= MemoryRequestMiB, else
+//     InsufficientMemory. Equality passes; values are compared exactly.
 //
 // Steps 2 and 3 count only candidates that pass step 1. Memory
 // readings are otherwise optional: when present they must pass
@@ -201,7 +204,7 @@ func Filter(
 
 	var result FilterResult
 	for _, c := range candidates {
-		reason := rejectReason(c.Sample, ids.conflict(c.Sample), request, now)
+		reason := rejectReason(c, ids.conflict(c.Sample), request, now)
 
 		if reason != "" {
 			result.Rejections = append(result.Rejections, Rejection{
@@ -279,11 +282,12 @@ func validName(name string) bool {
 // rejectReason returns the first failed check, or "" when eligible.
 // conflict is the identity reason from identityCounts.conflict.
 func rejectReason(
-	s telemetry.Sample,
+	c Candidate,
 	conflict string,
 	request Request,
 	now time.Time,
 ) string {
+	s := c.Sample
 	if !validIdentity(s) {
 		return ReasonInvalidIdentity
 	}
@@ -327,17 +331,17 @@ func rejectReason(
 	}
 
 	if request.MemoryRequestMiB > 0 {
-		return memoryRejectReason(s.MemoryFreeMiB, request, now)
+		return memoryRejectReason(s.MemoryFreeMiB, c.ClaimedMiB, request, now)
 	}
 
 	return ""
 }
 
-// memoryRejectReason applies Filter steps 8–11 to the free memory
-// reading. ClaimedMiB is 0 in v0.2, so available memory is the free
-// reading itself.
+// memoryRejectReason applies Filter steps 8–12 to the free memory
+// reading and the memory already claimed on the GPU.
 func memoryRejectReason(
 	free *telemetry.Reading,
+	claimed float64,
 	request Request,
 	now time.Time,
 ) string {
@@ -353,7 +357,10 @@ func memoryRejectReason(
 		return ReasonStaleTelemetry
 	}
 
-	if free.Value < request.MemoryRequestMiB {
+	if math.IsNaN(claimed) || math.IsInf(claimed, 0) || claimed < 0 {
+		return ReasonInvalidClaim
+	}
+	if free.Value-claimed < request.MemoryRequestMiB {
 		return ReasonInsufficientMemory
 	}
 	return ""

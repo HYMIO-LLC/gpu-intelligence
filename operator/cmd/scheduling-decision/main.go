@@ -11,6 +11,7 @@
 //	go run ./cmd/scheduling-decision -context kind-hymio-dev -format json
 //	go run ./cmd/scheduling-decision -telemetry-window 0   # latest sample only
 //	go run ./cmd/scheduling-decision -current-node kind-worker2 -current-gpu GPU-0
+//	go run ./cmd/scheduling-decision -toleration nvidia.com/gpu:NoSchedule
 //
 // Telemetry is smoothed over -telemetry-window (default 1m): window
 // averages for temperature and utilization, the window peak for the
@@ -18,13 +19,19 @@
 // scrape time of the latest sample as the observation time. The window
 // must be shorter than -max-telemetry-age.
 //
+// Nodes with a NoSchedule or NoExecute taint that the workload does
+// not tolerate are skipped (state Untolerated) and not queried.
+// -toleration adds one toleration: key=value:Effect, or key:Effect for
+// any value; an empty Effect matches every effect. Repeat the flag for
+// several tolerations.
+//
 // -current-node and -current-gpu name the GPU the workload already
 // uses. It is kept while it is eligible and in the top group (within
 // -score-tolerance of the best score); otherwise the normal winner is
 // selected. Both flags or neither must be set.
 //
 // The log format (default) prints one structured JSON line: the
-// decision log fields of the simulation runner plus the telemetry
+// decision log fields of package explain plus the telemetry
 // window and the Node counts per snapshot state.
 //
 // The json format also prints the hymio_gpu_scheduling_* metrics of
@@ -62,8 +69,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/explain"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
-	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/simulation"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/snapshot"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
 )
@@ -92,7 +99,59 @@ type options struct {
 	format        string
 	timeout       time.Duration
 	window        time.Duration
+	tolerations   tolerationsFlag
 	request       scheduling.Request
+}
+
+// tolerationsFlag collects repeated -toleration flags.
+type tolerationsFlag []corev1.Toleration
+
+// String implements flag.Value.
+func (f *tolerationsFlag) String() string {
+	parts := make([]string, 0, len(*f))
+	for _, t := range *f {
+		s := t.Key
+		if t.Operator == corev1.TolerationOpEqual {
+			s += "=" + t.Value
+		}
+		parts = append(parts, s+":"+string(t.Effect))
+	}
+	return strings.Join(parts, ",")
+}
+
+// Set implements flag.Value. It parses key=value:Effect (Equal) or
+// key:Effect (Exists); an empty Effect tolerates every effect, and an
+// empty key with Exists tolerates every taint.
+func (f *tolerationsFlag) Set(value string) error {
+	spec, effect, ok := cutLast(value, ":")
+	if !ok {
+		return fmt.Errorf("toleration %q needs the form key[=value]:Effect", value)
+	}
+	t := corev1.Toleration{Effect: corev1.TaintEffect(effect), Operator: corev1.TolerationOpExists}
+	switch t.Effect {
+	case "", corev1.TaintEffectNoSchedule, corev1.TaintEffectNoExecute, corev1.TaintEffectPreferNoSchedule:
+	default:
+		return fmt.Errorf("toleration %q has unknown effect %q", value, effect)
+	}
+	if key, val, equal := strings.Cut(spec, "="); equal {
+		if key == "" {
+			return fmt.Errorf("toleration %q needs a key with a value", value)
+		}
+		t.Key, t.Operator, t.Value = key, corev1.TolerationOpEqual, val
+	} else {
+		t.Key = spec
+	}
+	*f = append(*f, t)
+	return nil
+}
+
+// cutLast slices s around the last separator.
+func cutLast(s, sep string) (before, after string, found bool) {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+len(sep):], true
 }
 
 func main() {
@@ -136,7 +195,7 @@ func run(
 	}
 
 	registry := prometheus.NewRegistry()
-	metrics := simulation.NewSchedulingMetrics(registry)
+	metrics := explain.NewSchedulingMetrics(registry)
 	started := time.Now()
 
 	ctx, cancel := context.WithTimeout(ctx, opts.timeout)
@@ -150,13 +209,13 @@ func run(
 
 	client := telemetry.NewPrometheusClient(opts.prometheusURL)
 	client.Window = opts.window
-	snap, err := snapshot.NewBuilder(client).Build(ctx, nodes)
+	snap, err := snapshot.NewBuilder(client).Build(ctx, nodes, opts.tolerations)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "failed to build snapshot: %v\n", err)
 		return exitError
 	}
 
-	report, err := simulation.Explain("", snap.Candidates, opts.request, snap.TakenAt, scheduling.NewEngine())
+	report, err := explain.Explain(snap.Candidates, opts.request, snap.TakenAt, scheduling.NewEngine())
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitError
@@ -187,7 +246,7 @@ func run(
 // decision is one explained live decision and its inputs.
 type decision struct {
 	snap    snapshot.Snapshot
-	report  simulation.Report
+	report  explain.Report
 	window  time.Duration
 	metrics []metricSeries
 }
@@ -238,12 +297,12 @@ func gatherMetrics(reg prometheus.Gatherer) ([]metricSeries, error) {
 // withSnapshotCause tells "every telemetry fetch failed" apart from a
 // cluster without GPU telemetry. The engine sees no candidates in both
 // cases; only the snapshot knows that a fetch failed.
-func withSnapshotCause(r simulation.Report, snap snapshot.Snapshot) simulation.Report {
+func withSnapshotCause(r explain.Report, snap snapshot.Snapshot) explain.Report {
 	failed := snap.StateCounts()[snapshot.NodeTelemetryFailed]
 	if r.Found || r.Candidates > 0 || failed == 0 {
 		return r
 	}
-	r.NoSelectionCause = simulation.CauseTelemetryUnavailable
+	r.NoSelectionCause = explain.CauseTelemetryUnavailable
 	r.Summary = fmt.Sprintf(
 		"No eligible GPU: there are no candidates; the telemetry fetch failed for %d of %d Nodes.",
 		failed, len(snap.Nodes))
@@ -266,6 +325,8 @@ func parseFlags(args []string, stderr io.Writer) (options, int, bool) {
 	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "budget for the Node list and every telemetry fetch")
 	fs.DurationVar(&opts.window, "telemetry-window", defaultWindow,
 		"smoothing window for GPU telemetry, shorter than -max-telemetry-age; 0 uses the latest sample")
+	fs.Var(&opts.tolerations, "toleration",
+		"workload toleration key[=value]:Effect (key:Effect means Exists); repeat for more")
 
 	req := &opts.request
 	fs.Float64Var(&req.MaxTemperatureCelsius, "max-temperature-celsius",
@@ -376,7 +437,7 @@ func logValues(d decision) []any {
 
 func writeLog(w io.Writer, d decision) error {
 	logger := slog.New(slog.NewJSONHandler(w, nil))
-	logger.Info(simulation.DecisionLogMessage, logValues(d)...)
+	logger.Info(explain.DecisionLogMessage, logValues(d)...)
 	return nil
 }
 
@@ -384,26 +445,26 @@ func writeLog(w io.Writer, d decision) error {
 // decision. Fixture expectations do not apply to a live decision and
 // are left out.
 type output struct {
-	TakenAt          time.Time                `json:"takenAt"`
-	TelemetryWindow  simulation.Duration      `json:"telemetryWindow"`
-	Request          simulation.Request       `json:"request"`
-	Nodes            []snapshot.NodeStatus    `json:"nodes"`
-	Candidates       int                      `json:"candidates"`
-	Found            bool                     `json:"found"`
-	Selected         *simulation.RankedGPU    `json:"selected,omitempty"`
-	Summary          string                   `json:"summary"`
-	NoSelectionCause string                   `json:"noSelectionCause,omitempty"`
-	Ranking          []simulation.RankedGPU   `json:"ranking"`
-	Rejected         []simulation.RejectedGPU `json:"rejected"`
-	Reasons          map[string]int           `json:"reasons"`
-	Metrics          []metricSeries           `json:"metrics"`
+	TakenAt          time.Time             `json:"takenAt"`
+	TelemetryWindow  explain.Duration      `json:"telemetryWindow"`
+	Request          explain.Request       `json:"request"`
+	Nodes            []snapshot.NodeStatus `json:"nodes"`
+	Candidates       int                   `json:"candidates"`
+	Found            bool                  `json:"found"`
+	Selected         *explain.RankedGPU    `json:"selected,omitempty"`
+	Summary          string                `json:"summary"`
+	NoSelectionCause string                `json:"noSelectionCause,omitempty"`
+	Ranking          []explain.RankedGPU   `json:"ranking"`
+	Rejected         []explain.RejectedGPU `json:"rejected"`
+	Reasons          map[string]int        `json:"reasons"`
+	Metrics          []metricSeries        `json:"metrics"`
 }
 
 func writeJSON(w io.Writer, d decision) error {
 	snap, r := d.snap, d.report
 	data, err := json.MarshalIndent(output{
 		TakenAt:          snap.TakenAt,
-		TelemetryWindow:  simulation.Duration(d.window),
+		TelemetryWindow:  explain.Duration(d.window),
 		Request:          r.Request,
 		Nodes:            snap.Nodes,
 		Candidates:       r.Candidates,
@@ -452,5 +513,5 @@ func writeText(w io.Writer, d decision) error {
 	if _, err := io.WriteString(w, strings.Join(lines, "\n")); err != nil {
 		return err
 	}
-	return simulation.WriteDecisionText(w, r)
+	return explain.WriteText(w, r)
 }

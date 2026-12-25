@@ -63,7 +63,7 @@ func BenchmarkBuild(b *testing.B) {
 				}
 
 				for b.Loop() {
-					snap, err := builder.Build(context.Background(), list)
+					snap, err := builder.Build(context.Background(), list, nil)
 					if err != nil {
 						b.Fatal(err)
 					}

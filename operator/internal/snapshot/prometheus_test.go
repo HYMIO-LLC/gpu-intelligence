@@ -87,7 +87,7 @@ func TestBuildWithPrometheusClientAndEngine(t *testing.T) {
 	}
 
 	b := &Builder{Telemetry: telemetry.NewPrometheusClient(server.URL), Now: fixedClock()}
-	snap, err := b.Build(context.Background(), nodes)
+	snap, err := b.Build(context.Background(), nodes, nil)
 	if err != nil {
 		t.Fatalf("Build() unexpected error: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestBuildPrometheusUnavailable(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	b := &Builder{Telemetry: telemetry.NewPrometheusClient(server.URL), Now: fixedClock()}
-	snap, err := b.Build(context.Background(), []corev1.Node{readyNode(worker1)})
+	snap, err := b.Build(context.Background(), []corev1.Node{readyNode(worker1)}, nil)
 	if err != nil {
 		t.Fatalf("Build() unexpected error: %v", err)
 	}

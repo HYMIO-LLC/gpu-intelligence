@@ -1,13 +1,15 @@
 package simulation
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/explain"
 )
 
 // histogram returns the sample count and sum of a registered histogram.
@@ -26,26 +28,52 @@ func histogram(t *testing.T, reg *prometheus.Registry, name string) (uint64, flo
 	return 0, 0
 }
 
+// counter returns the value of the counter series whose label values
+// are values, in label name order (cause before result), or 0 when there is none.
+func counter(t *testing.T, reg *prometheus.Registry, name string, values ...string) float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			var got []string
+			for _, l := range m.GetLabel() {
+				got = append(got, l.GetValue())
+			}
+			if slices.Equal(got, values) {
+				return m.GetCounter().GetValue()
+			}
+		}
+	}
+	return 0
+}
+
 func TestSchedulingMetricsObserve(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	m := NewSchedulingMetrics(reg)
+	m := explain.NewSchedulingMetrics(reg)
 
 	selected := loadReport(t, "hotspot-rack")       // 24 candidates, 16 eligible
 	outage := loadReport(t, "telemetry-outage")     // nothing selected
 	placement := loadReport(t, "current-placement") // kept, negative margin
-	m.Observe(selected, 20*time.Millisecond)
-	m.Observe(outage, 2*time.Second)
-	m.Observe(placement, time.Millisecond)
+	m.Observe(selected.Report, 20*time.Millisecond)
+	m.Observe(outage.Report, 2*time.Second)
+	m.Observe(placement.Report, time.Millisecond)
 
-	if got := testutil.ToFloat64(m.decisions.WithLabelValues(ResultSelected, CauseNone)); got != 2 {
+	decisions := "hymio_gpu_scheduling_decisions_total"
+	if got := counter(t, reg, decisions, explain.CauseNone, explain.ResultSelected); got != 2 {
 		t.Errorf("selected decisions = %v, want 2", got)
 	}
-	if got := testutil.ToFloat64(m.decisions.WithLabelValues(ResultNoSelection, CauseTelemetryUnavailable)); got != 1 {
+	if got := counter(t, reg, decisions, explain.CauseTelemetryUnavailable, explain.ResultNoSelection); got != 1 {
 		t.Errorf("TelemetryUnavailable decisions = %v, want 1", got)
 	}
 	for reason, n := range outage.Reasons {
 		want := float64(n + selected.Reasons[reason] + placement.Reasons[reason])
-		if got := testutil.ToFloat64(m.rejections.WithLabelValues(reason)); got != want {
+		if got := counter(t, reg, "hymio_gpu_scheduling_rejections_total", reason); got != want {
 			t.Errorf("rejections{reason=%q} = %v, want %v", reason, got, want)
 		}
 	}
@@ -79,19 +107,14 @@ func nearlyEqual(a, b float64) bool {
 	return d < 1e-9 && d > -1e-9
 }
 
-func TestSchedulingMetricsNilSafe(t *testing.T) {
-	var m *SchedulingMetrics
-	m.Observe(loadReport(t, "hotspot-rack"), time.Second)
-}
-
 // TestSchedulingMetricsCardinality checks that every bundled fixture
 // together produces only the bounded label sets: result, cause and
 // reason, never a Node or GPU.
 func TestSchedulingMetricsCardinality(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	m := NewSchedulingMetrics(reg)
+	m := explain.NewSchedulingMetrics(reg)
 	for _, f := range loadBundledFixtures(t) {
-		m.Observe(runFixture(t, f), time.Millisecond)
+		m.Observe(runFixture(t, f).Report, time.Millisecond)
 	}
 
 	families, err := reg.Gather()

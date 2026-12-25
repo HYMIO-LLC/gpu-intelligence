@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/explain"
 )
 
 // capacityWord matches names that suggest memory or free capacity.
@@ -25,6 +25,7 @@ var capacityWord = regexp.MustCompile(`(?i)memory|mib|capacity|free|avail|alloc|
 // GPU. Used and reserved memory never appear.
 var allowedCapacity = map[string]bool{
 	"RankedGPU.MemoryFreeMiB": true,
+	"RankedGPU.ClaimedMiB":    true,
 	keyMemoryRequest:          true,
 }
 
@@ -97,7 +98,7 @@ func TestLogValues(t *testing.T) {
 			fixture: "telemetry-outage",
 			want: map[string]any{
 				"found": false, "eligible": 0, "rejected": 10,
-				keyNoSelectionCause: CauseTelemetryUnavailable,
+				keyNoSelectionCause: explain.CauseTelemetryUnavailable,
 			},
 			absent: []string{keySelectedNode, "selectedGPU", "score", "runnerUpNode", keyMargin, keyTopGroup},
 		},
@@ -111,12 +112,12 @@ func TestLogValues(t *testing.T) {
 			fixture: "memory-exhausted",
 			want: map[string]any{
 				keyMemoryRequest:    40960.0,
-				keyNoSelectionCause: CauseLimitsExceeded,
+				keyNoSelectionCause: explain.CauseLimitsExceeded,
 			},
 		},
 		{
 			fixture: "empty-cluster",
-			want:    map[string]any{"candidates": 0, keyNoSelectionCause: CauseNoCandidates},
+			want:    map[string]any{"candidates": 0, keyNoSelectionCause: explain.CauseNoCandidates},
 		},
 	}
 
@@ -173,13 +174,13 @@ func TestLogValuesWithSlog(t *testing.T) {
 	r := loadReport(t, "heat-wave-no-eligible")
 
 	var buf bytes.Buffer
-	slog.New(slog.NewJSONHandler(&buf, nil)).Info(DecisionLogMessage, r.LogValues()...)
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info(explain.DecisionLogMessage, r.LogValues()...)
 
 	var line map[string]any
 	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
 		t.Fatalf("slog output is not one JSON object: %v\n%s", err, buf.String())
 	}
-	if line["msg"] != DecisionLogMessage || line["noSelectionCause"] != CauseMixed ||
+	if line["msg"] != explain.DecisionLogMessage || line["noSelectionCause"] != explain.CauseMixed ||
 		line["reasons"].(map[string]any)["TemperatureExceeded"] != 5.0 {
 		t.Fatalf("slog line = %v", line)
 	}
@@ -188,87 +189,6 @@ func TestLogValuesWithSlog(t *testing.T) {
 	}
 }
 
-func TestNoSelectionCause(t *testing.T) {
-	tests := []struct {
-		name       string
-		candidates int
-		reasons    map[string]int
-		want       string
-	}{
-		{name: "no candidates", candidates: 0, want: CauseNoCandidates},
-		{
-			name:       "telemetry only",
-			candidates: 3,
-			reasons: map[string]int{
-				scheduling.ReasonMissingTelemetry: 1,
-				scheduling.ReasonStaleTelemetry:   1,
-				scheduling.ReasonDuplicateGPU:     1,
-			},
-			want: CauseTelemetryUnavailable,
-		},
-		{
-			name:       "identity problems count as telemetry",
-			candidates: 1,
-			reasons:    map[string]int{scheduling.ReasonInvalidIdentity: 1},
-			want:       CauseTelemetryUnavailable,
-		},
-		{
-			name:       "limits only",
-			candidates: 2,
-			reasons: map[string]int{
-				scheduling.ReasonTemperatureExceeded: 1,
-				scheduling.ReasonUtilizationExceeded: 1,
-			},
-			want: CauseLimitsExceeded,
-		},
-		{
-			name:       "insufficient memory counts as a limit",
-			candidates: 2,
-			reasons: map[string]int{
-				scheduling.ReasonInsufficientMemory:  1,
-				scheduling.ReasonTemperatureExceeded: 1,
-			},
-			want: CauseLimitsExceeded,
-		},
-		{
-			name:       "unknown memory capacity counts as telemetry",
-			candidates: 2,
-			reasons: map[string]int{
-				scheduling.ReasonUnknownMemoryCapacity: 1,
-				scheduling.ReasonStaleTelemetry:        1,
-			},
-			want: CauseTelemetryUnavailable,
-		},
-		{
-			name:       "unknown and insufficient memory are mixed",
-			candidates: 2,
-			reasons: map[string]int{
-				scheduling.ReasonUnknownMemoryCapacity: 1,
-				scheduling.ReasonInsufficientMemory:    1,
-			},
-			want: CauseMixed,
-		},
-		{
-			name:       "mixed",
-			candidates: 2,
-			reasons: map[string]int{
-				scheduling.ReasonFutureTelemetry:     1,
-				scheduling.ReasonUtilizationExceeded: 1,
-			},
-			want: CauseMixed,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := noSelectionCause(tt.candidates, tt.reasons); got != tt.want {
-				t.Fatalf("noSelectionCause() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestBundledFixturesCoverCauses keeps one fixture per cause.
 func TestBundledFixturesCoverCauses(t *testing.T) {
 	seen := map[string]string{}
 	for _, f := range loadBundledFixtures(t) {
@@ -280,7 +200,7 @@ func TestBundledFixturesCoverCauses(t *testing.T) {
 			seen[r.NoSelectionCause] = f.Name
 		}
 	}
-	for _, c := range []string{CauseNoCandidates, CauseTelemetryUnavailable, CauseLimitsExceeded, CauseMixed} {
+	for _, c := range []string{explain.CauseNoCandidates, explain.CauseTelemetryUnavailable, explain.CauseLimitsExceeded, explain.CauseMixed} {
 		if seen[c] == "" {
 			t.Errorf("no bundled fixture ends with cause %s", c)
 		}
@@ -294,8 +214,9 @@ func TestBundledFixturesCoverCauses(t *testing.T) {
 func TestCapacityOutputLimited(t *testing.T) {
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[Report](),
-		reflect.TypeFor[RankedGPU](),
-		reflect.TypeFor[RejectedGPU](),
+		reflect.TypeFor[explain.Report](),
+		reflect.TypeFor[explain.RankedGPU](),
+		reflect.TypeFor[explain.RejectedGPU](),
 		reflect.TypeFor[Expectation](),
 	} {
 		for field := range typ.Fields() {
@@ -324,7 +245,7 @@ func TestCapacityOutputLimited(t *testing.T) {
 		if err := WriteJSON(&js, r); err != nil {
 			t.Fatal(err)
 		}
-		slog.New(slog.NewJSONHandler(&logLine, nil)).Info(DecisionLogMessage, r.LogValues()...)
+		slog.New(slog.NewJSONHandler(&logLine, nil)).Info(explain.DecisionLogMessage, r.LogValues()...)
 
 		for _, n := range f.Nodes {
 			for _, g := range n.GPUs {

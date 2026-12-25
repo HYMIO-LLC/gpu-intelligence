@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/explain"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
 )
@@ -19,19 +20,7 @@ import (
 const maxFixtureBytes = 4 << 20
 
 // knownReasons lists every rejection reason a fixture may expect.
-var knownReasons = []string{
-	scheduling.ReasonInvalidIdentity,
-	scheduling.ReasonDuplicateGPU,
-	scheduling.ReasonConflictingGPUNode,
-	scheduling.ReasonMissingTelemetry,
-	scheduling.ReasonInvalidTelemetry,
-	scheduling.ReasonFutureTelemetry,
-	scheduling.ReasonStaleTelemetry,
-	scheduling.ReasonTemperatureExceeded,
-	scheduling.ReasonUtilizationExceeded,
-	scheduling.ReasonUnknownMemoryCapacity,
-	scheduling.ReasonInsufficientMemory,
-}
+var knownReasons = explain.Reasons
 
 // Fixture is a reproducible, simulated multi-node GPU cluster snapshot
 // together with a scheduling request and the outcome its author
@@ -50,24 +39,14 @@ type Fixture struct {
 	Expect      Outcome   `json:"expect"`
 }
 
-// Request mirrors scheduling.Request with a JSON duration string.
-// TieBreakKey, ScoreTolerance, MemoryRequestMiB and CurrentPlacement
-// are optional.
-type Request struct {
-	MaxTemperatureCelsius float64    `json:"maxTemperatureCelsius"`
-	MaxUtilizationPercent float64    `json:"maxUtilizationPercent"`
-	MaxTelemetryAge       Duration   `json:"maxTelemetryAge"`
-	TieBreakKey           string     `json:"tieBreakKey,omitempty"`
-	ScoreTolerance        float64    `json:"scoreTolerance,omitempty"`
-	MemoryRequestMiB      float64    `json:"memoryRequestMiB,omitempty"`
-	CurrentPlacement      *Placement `json:"currentPlacement,omitempty"`
-}
+// Request is the fixture request, in the report's form.
+type Request = explain.Request
 
-// Placement mirrors scheduling.Placement.
-type Placement struct {
-	NodeName string `json:"nodeName"`
-	GPUUUID  string `json:"gpuUUID"`
-}
+// Placement is the fixture's current placement.
+type Placement = explain.Placement
+
+// Duration is a Go duration string in JSON ("15s").
+type Duration = explain.Duration
 
 // Node groups the GPUs reported for one Kubernetes Node name.
 // An empty Name is allowed so that fixtures can model bad identities.
@@ -81,7 +60,9 @@ type Node struct {
 // unavailable. Repeating a UUID within a Node models duplicate samples.
 // Memory readings are in MiB and optional. PeakTemperatureCelsius is
 // optional and models a smoothed sample: TemperatureCelsius is then the
-// window average.
+// window average. ClaimedMiB is optional and models memory claimed by
+// earlier decisions (scheduling.Candidate.ClaimedMiB); it accepts NaN
+// and infinities like readings, so fixtures can model a bad ledger.
 type GPU struct {
 	UUID                   string     `json:"uuid"`
 	Note                   string     `json:"note,omitempty"`
@@ -91,6 +72,7 @@ type GPU struct {
 	MemoryUsedMiB          *Reading   `json:"memoryUsedMiB,omitempty"`
 	MemoryFreeMiB          *Reading   `json:"memoryFreeMiB,omitempty"`
 	MemoryReservedMiB      *Reading   `json:"memoryReservedMiB,omitempty"`
+	ClaimedMiB             *Value     `json:"claimedMiB,omitempty"`
 	Expect                 GPUOutcome `json:"expect"`
 }
 
@@ -150,23 +132,6 @@ func (v *Value) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*v = Value(f)
-	return nil
-}
-
-// Duration is a time.Duration encoded as a Go duration string ("15s").
-type Duration time.Duration
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (d *Duration) UnmarshalJSON(data []byte) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err != nil {
-		return fmt.Errorf("duration must be a string such as \"15s\": %w", err)
-	}
-	parsed, err := time.ParseDuration(s)
-	if err != nil {
-		return err
-	}
-	*d = Duration(parsed)
 	return nil
 }
 
@@ -341,37 +306,9 @@ func (o Outcome) validate(
 	return nil
 }
 
-// RequestFrom converts a scheduling request into its report form.
-// A zero CurrentPlacement becomes nil.
-func RequestFrom(req scheduling.Request) Request {
-	r := Request{
-		MaxTemperatureCelsius: req.MaxTemperatureCelsius,
-		MaxUtilizationPercent: req.MaxUtilizationPercent,
-		MaxTelemetryAge:       Duration(req.MaxTelemetryAge),
-		TieBreakKey:           req.TieBreakKey,
-		ScoreTolerance:        req.ScoreTolerance,
-		MemoryRequestMiB:      req.MemoryRequestMiB,
-	}
-	if p := req.CurrentPlacement; !p.IsZero() {
-		r.CurrentPlacement = &Placement{NodeName: p.NodeName, GPUUUID: p.GPUUUID}
-	}
-	return r
-}
-
 // SchedulingRequest converts the fixture request.
 func (f Fixture) SchedulingRequest() scheduling.Request {
-	req := scheduling.Request{
-		MaxTemperatureCelsius: f.Request.MaxTemperatureCelsius,
-		MaxUtilizationPercent: f.Request.MaxUtilizationPercent,
-		MaxTelemetryAge:       time.Duration(f.Request.MaxTelemetryAge),
-		TieBreakKey:           f.Request.TieBreakKey,
-		ScoreTolerance:        f.Request.ScoreTolerance,
-		MemoryRequestMiB:      f.Request.MemoryRequestMiB,
-	}
-	if p := f.Request.CurrentPlacement; p != nil {
-		req.CurrentPlacement = scheduling.Placement{NodeName: p.NodeName, GPUUUID: p.GPUUUID}
-	}
-	return req
+	return f.Request.Scheduling()
 }
 
 // Candidates converts the fixture into scheduling candidates in file
@@ -381,7 +318,11 @@ func (f Fixture) Candidates() []scheduling.Candidate {
 	var out []scheduling.Candidate
 	for _, n := range f.Nodes {
 		for _, g := range n.GPUs {
-			out = append(out, scheduling.Candidate{Sample: telemetry.Sample{
+			var claimed float64
+			if g.ClaimedMiB != nil {
+				claimed = float64(*g.ClaimedMiB)
+			}
+			out = append(out, scheduling.Candidate{ClaimedMiB: claimed, Sample: telemetry.Sample{
 				NodeName:               n.Name,
 				GPUUUID:                g.UUID,
 				TemperatureCelsius:     f.reading(g.TemperatureCelsius),

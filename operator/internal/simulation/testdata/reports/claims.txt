@@ -1,0 +1,21 @@
+Fixture:   claims
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s, memory 16000 MiB
+
+Selected clm-node-a/GPU-clma-1 with score 86.000; 3 of 8 candidates eligible, 5 rejected. It leads clm-node-b/GPU-clmb-0 (79.000) by 7.000.
+
+Eligible (3):
+  RANK  NODE        GPU         SCORE   TEMP °C  UTIL %  FREE MiB  NOTE
+  1     clm-node-a  GPU-clma-1  86.000  40       20      40000     selected
+  2     clm-node-b  GPU-clmb-0  79.000  40       30      32000
+  3     clm-node-c  GPU-clmc-3  72.000  40       40      16000
+
+Rejected (5):
+  NODE        GPU         REASON              DETAIL
+  clm-node-a  GPU-clma-0  InsufficientMemory  free 24000 MiB, claimed 16000 MiB, available 8000 MiB below request 16000 MiB
+  clm-node-b  GPU-clmb-1  InvalidClaim        claimed memory NaN MiB is not a finite, non-negative amount
+  clm-node-c  GPU-clmc-0  InvalidClaim        claimed memory -1 MiB is not a finite, non-negative amount
+  clm-node-c  GPU-clmc-1  InvalidClaim        claimed memory +Inf MiB is not a finite, non-negative amount
+  clm-node-c  GPU-clmc-2  InsufficientMemory  free 32000 MiB, claimed 16001 MiB, available 15999 MiB below request 16000 MiB
+
+Expectations: PASS

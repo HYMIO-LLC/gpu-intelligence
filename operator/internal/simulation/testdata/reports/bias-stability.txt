@@ -43,6 +43,7 @@ Bias and stability analysis, scheduling v0.2 (seed 20261127, request 80 °C / 90
 
 5. Bundled fixtures: how far the winner can drift before it loses
   fixture                margin   util points    °C in band
+  claims                 7.000    10.00          4.67 °C
   coldspot-bad-data      3.500    5.00           2.33 °C
   comfort-band           0.000    0.00           0.00 °C
   conflicting-samples    3.500    5.00           2.33 °C

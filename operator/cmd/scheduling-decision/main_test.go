@@ -39,6 +39,8 @@ const (
 	jsonFormat   = "json"
 	logFormat    = "log"
 	textFormat   = "text"
+	tolerFlag    = "-toleration"
+	gpuTaintKey  = "nvidia.com/gpu"
 )
 
 // gpuSeries is one GPU as the DCGM exporter labels it in Prometheus.
@@ -371,6 +373,12 @@ func TestRunUsageErrors(t *testing.T) {
 			[]string{promFlag, unusedURL, "-current-gpu", gpuW2},
 			exitError,
 			"CurrentPlacement needs a Node name and a GPU UUID",
+		},
+		{
+			"toleration without effect",
+			[]string{promFlag, unusedURL, tolerFlag, gpuTaintKey},
+			exitError,
+			"needs the form key[=value]:Effect",
 		},
 		{
 			"negative memory request",
@@ -841,5 +849,99 @@ func TestRunMetricsOnlyInJSON(t *testing.T) {
 		if strings.Contains(r.stdout, "hymio_gpu_scheduling_") {
 			t.Fatalf("%s output contains metrics:\n%s", format, r.stdout)
 		}
+	}
+}
+
+func TestTolerationsFlag(t *testing.T) {
+	const shortKey = "gpu"
+	tests := []struct {
+		value   string
+		want    corev1.Toleration
+		wantErr string
+	}{
+		{value: "nvidia.com/gpu:NoSchedule", want: corev1.Toleration{
+			Key: gpuTaintKey, Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule,
+		}},
+		{value: "gpu=present:NoExecute", want: corev1.Toleration{
+			Key: shortKey, Operator: corev1.TolerationOpEqual, Value: "present", Effect: corev1.TaintEffectNoExecute,
+		}},
+		{value: "gpu=:PreferNoSchedule", want: corev1.Toleration{
+			Key: shortKey, Operator: corev1.TolerationOpEqual, Effect: corev1.TaintEffectPreferNoSchedule,
+		}},
+		{value: "gpu:", want: corev1.Toleration{Key: shortKey, Operator: corev1.TolerationOpExists}},
+		{value: ":", want: corev1.Toleration{Operator: corev1.TolerationOpExists}},
+		{value: "gpu", wantErr: "needs the form key[=value]:Effect"},
+		{value: "gpu:Sometimes", wantErr: `unknown effect "Sometimes"`},
+		{value: "=present:NoSchedule", wantErr: "needs a key with a value"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			var f tolerationsFlag
+			err := f.Set(tt.value)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Set(%q) error = %v, want %q", tt.value, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f) != 1 || f[0] != tt.want {
+				t.Fatalf("Set(%q) = %+v, want %+v", tt.value, f, tt.want)
+			}
+		})
+	}
+
+	var f tolerationsFlag
+	for _, v := range []string{"a:NoSchedule", "b=c:"} {
+		if err := f.Set(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.String(); got != "a:NoSchedule,b=c:" {
+		t.Fatalf("String() = %q", got)
+	}
+}
+
+// TestRunTolerations taints kind-worker3, the demo winner: without a
+// toleration it is skipped and not queried, with one it wins again.
+func TestRunTolerations(t *testing.T) {
+	nodes := demoNodes()
+	nodes[0].Spec.Taints = []corev1.Taint{{Key: gpuTaintKey, Value: "present", Effect: corev1.TaintEffectNoSchedule}}
+
+	tests := []struct {
+		name          string
+		args          []string
+		wantSelected  string
+		wantUntolered float64
+	}{
+		{name: "untolerated", wantSelected: worker2, wantUntolered: 1},
+		{name: "tolerated with Exists", args: []string{tolerFlag, "nvidia.com/gpu:NoSchedule"}, wantSelected: worker3},
+		{
+			name:         "tolerated with Equal",
+			args:         []string{tolerFlag, "other:", tolerFlag, "nvidia.com/gpu=present:"},
+			wantSelected: worker3,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := prometheusServer(t, demoSeries, http.StatusOK)
+			r := runWith(t, nodes, append([]string{promFlag, server.URL}, tt.args...)...)
+			if r.code != exitSelected {
+				t.Fatalf("exit code = %d; stderr:\n%s", r.code, r.stderr)
+			}
+			var line struct {
+				SelectedNode string             `json:"selectedNode"`
+				NodeStates   map[string]float64 `json:"nodeStates"`
+			}
+			if err := json.Unmarshal([]byte(r.stdout), &line); err != nil {
+				t.Fatal(err)
+			}
+			if line.SelectedNode != tt.wantSelected || line.NodeStates["Untolerated"] != tt.wantUntolered {
+				t.Fatalf("selectedNode = %s, nodeStates = %v; want %s with %v Untolerated",
+					line.SelectedNode, line.NodeStates, tt.wantSelected, tt.wantUntolered)
+			}
+		})
 	}
 }

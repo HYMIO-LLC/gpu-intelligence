@@ -19,9 +19,10 @@ import (
 var testNow = time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 
 const (
-	nodeA = "node-a"
-	nodeC = "node-c"
-	nodeD = "node-d"
+	gpuTaintKey = "nvidia.com/gpu"
+	nodeA       = "node-a"
+	nodeC       = "node-c"
+	nodeD       = "node-d"
 )
 
 // fakeClient serves fixed samples per Node and records fetched Nodes.
@@ -103,7 +104,7 @@ func TestBuildNodeStates(t *testing.T) {
 
 	tainted := readyNode("node-tainted")
 	tainted.Spec.Taints = []corev1.Taint{{
-		Key: "nvidia.com/gpu", Effect: corev1.TaintEffectNoSchedule,
+		Key: gpuTaintKey, Effect: corev1.TaintEffectNoSchedule,
 	}}
 
 	tests := []struct {
@@ -163,12 +164,11 @@ func TestBuildNodeStates(t *testing.T) {
 			wantMessage: msgTerminating,
 		},
 		{
-			name:        "taints are not evaluated",
+			name:        "untolerated taint",
 			node:        tainted,
 			samples:     []telemetry.Sample{sample("node-tainted", "GPU-t0")},
-			wantState:   NodeIncluded,
-			wantGPUs:    1,
-			wantFetched: true,
+			wantState:   NodeUntolerated,
+			wantMessage: "taint nvidia.com/gpu:NoSchedule is not tolerated",
 		},
 		{
 			name:        "telemetry error",
@@ -206,7 +206,7 @@ func TestBuildNodeStates(t *testing.T) {
 			}
 			b := &Builder{Telemetry: client, Now: fixedClock()}
 
-			snap, err := b.Build(context.Background(), []corev1.Node{tt.node})
+			snap, err := b.Build(context.Background(), []corev1.Node{tt.node}, nil)
 			if err != nil {
 				t.Fatalf("Build() unexpected error: %v", err)
 			}
@@ -262,7 +262,7 @@ func TestBuildMixedClusterSortedAndOrderIndependent(t *testing.T) {
 		client.fetched = nil
 		input := slices.Clone(perm)
 
-		snap, err := (&Builder{Telemetry: client, Now: fixedClock()}).Build(context.Background(), perm)
+		snap, err := (&Builder{Telemetry: client, Now: fixedClock()}).Build(context.Background(), perm, nil)
 		if err != nil {
 			t.Fatalf("Build() unexpected error: %v", err)
 		}
@@ -331,7 +331,7 @@ func TestBuildInvalidInput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client.fetched = nil
-			_, err := tt.builder.Build(context.Background(), tt.nodes)
+			_, err := tt.builder.Build(context.Background(), tt.nodes, nil)
 			if err == nil || err.Error() != tt.wantErr {
 				t.Fatalf("Build() error = %v, want %q", err, tt.wantErr)
 			}
@@ -344,7 +344,7 @@ func TestBuildInvalidInput(t *testing.T) {
 
 func TestBuildEmptyNodeList(t *testing.T) {
 	for _, nodes := range [][]corev1.Node{nil, {}} {
-		snap, err := (&Builder{Telemetry: &fakeClient{}, Now: fixedClock()}).Build(context.Background(), nodes)
+		snap, err := (&Builder{Telemetry: &fakeClient{}, Now: fixedClock()}).Build(context.Background(), nodes, nil)
 		if err != nil {
 			t.Fatalf("Build(%v) unexpected error: %v", nodes, err)
 		}
@@ -361,7 +361,7 @@ func TestBuildContextCanceled(t *testing.T) {
 	client := &fakeClient{samples: map[string][]telemetry.Sample{
 		nodeA: {sample(nodeA, "GPU-a0")},
 	}}
-	_, err := NewBuilder(client).Build(ctx, []corev1.Node{readyNode(nodeA)})
+	_, err := NewBuilder(client).Build(ctx, []corev1.Node{readyNode(nodeA)}, nil)
 	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "snapshot interrupted") {
 		t.Fatalf("Build() error = %v, want snapshot interrupted wrapping context.Canceled", err)
 	}
@@ -393,7 +393,7 @@ func TestBuildReadsClockAfterFetches(t *testing.T) {
 		},
 	}
 
-	snap, err := b.Build(context.Background(), []corev1.Node{readyNode(nodeA), readyNode("node-b")})
+	snap, err := b.Build(context.Background(), []corev1.Node{readyNode(nodeA), readyNode("node-b")}, nil)
 	if err != nil {
 		t.Fatalf("Build() unexpected error: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestBuildReadsClockAfterFetches(t *testing.T) {
 
 func TestBuildDefaultClock(t *testing.T) {
 	before := time.Now()
-	snap, err := NewBuilder(&fakeClient{}).Build(context.Background(), nil)
+	snap, err := NewBuilder(&fakeClient{}).Build(context.Background(), nil, nil)
 	if err != nil {
 		t.Fatalf("Build() unexpected error: %v", err)
 	}
@@ -420,7 +420,7 @@ func TestBuildDoesNotShareSampleSlices(t *testing.T) {
 	served := []telemetry.Sample{sample(nodeA, "GPU-a1"), sample(nodeA, "GPU-a0")}
 	client := &fakeClient{samples: map[string][]telemetry.Sample{nodeA: served}}
 
-	snap, err := (&Builder{Telemetry: client, Now: fixedClock()}).Build(context.Background(), []corev1.Node{readyNode(nodeA)})
+	snap, err := (&Builder{Telemetry: client, Now: fixedClock()}).Build(context.Background(), []corev1.Node{readyNode(nodeA)}, nil)
 	if err != nil {
 		t.Fatalf("Build() unexpected error: %v", err)
 	}
@@ -429,5 +429,121 @@ func TestBuildDoesNotShareSampleSlices(t *testing.T) {
 	}
 	if served[0].GPUUUID != "GPU-a1" {
 		t.Fatal("Build() reordered the client's slice")
+	}
+}
+
+// tolerationNode is the Node name of the toleration cases.
+const tolerationNode = "n1"
+
+func taintedNode(taints ...corev1.Taint) corev1.Node {
+	n := readyNode(tolerationNode)
+	n.Spec.Taints = taints
+	return n
+}
+
+func TestBuildTolerations(t *testing.T) {
+	const wantGPUTaint = "taint nvidia.com/gpu=present:NoSchedule is not tolerated"
+	gpuTaint := corev1.Taint{Key: gpuTaintKey, Value: "present", Effect: corev1.TaintEffectNoSchedule}
+	evict := corev1.Taint{Key: "maintenance", Effect: corev1.TaintEffectNoExecute}
+	soft := corev1.Taint{Key: "spot", Value: "true", Effect: corev1.TaintEffectPreferNoSchedule}
+	tolerateGPU := corev1.Toleration{
+		Key: gpuTaintKey, Operator: corev1.TolerationOpEqual, Value: "present", Effect: corev1.TaintEffectNoSchedule,
+	}
+
+	tests := []struct {
+		name        string
+		node        corev1.Node
+		tolerations []corev1.Toleration
+		wantState   NodeState
+		wantMessage string
+	}{
+		{name: "no taints", node: readyNode(tolerationNode), wantState: NodeIncluded},
+		{name: "PreferNoSchedule is ignored", node: taintedNode(soft), wantState: NodeIncluded},
+		{
+			name: "NoSchedule without toleration", node: taintedNode(gpuTaint),
+			wantState: NodeUntolerated, wantMessage: wantGPUTaint,
+		},
+		{
+			name: "NoExecute without toleration", node: taintedNode(evict),
+			wantState: NodeUntolerated, wantMessage: "taint maintenance:NoExecute is not tolerated",
+		},
+		{
+			name: "Equal toleration", node: taintedNode(gpuTaint),
+			tolerations: []corev1.Toleration{tolerateGPU}, wantState: NodeIncluded,
+		},
+		{
+			name: "Equal toleration with another value", node: taintedNode(gpuTaint),
+			tolerations: []corev1.Toleration{{Key: gpuTaintKey, Value: "absent", Effect: corev1.TaintEffectNoSchedule}},
+			wantState:   NodeUntolerated, wantMessage: wantGPUTaint,
+		},
+		{
+			name: "Exists toleration for every effect", node: taintedNode(gpuTaint),
+			tolerations: []corev1.Toleration{{Key: gpuTaintKey, Operator: corev1.TolerationOpExists}},
+			wantState:   NodeIncluded,
+		},
+		{
+			name: "empty key with Exists tolerates everything", node: taintedNode(gpuTaint, evict),
+			tolerations: []corev1.Toleration{{Operator: corev1.TolerationOpExists}}, wantState: NodeIncluded,
+		},
+		{
+			name: "toleration for another effect", node: taintedNode(gpuTaint),
+			tolerations: []corev1.Toleration{{
+				Key: gpuTaintKey, Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute,
+			}},
+			wantState: NodeUntolerated, wantMessage: wantGPUTaint,
+		},
+		{
+			name: "first untolerated taint is named", node: taintedNode(gpuTaint, evict),
+			tolerations: []corev1.Toleration{tolerateGPU},
+			wantState:   NodeUntolerated, wantMessage: "taint maintenance:NoExecute is not tolerated",
+		},
+		{
+			name: "NoExecute with tolerationSeconds is tolerated", node: taintedNode(evict),
+			tolerations: []corev1.Toleration{{
+				Key: "maintenance", Operator: corev1.TolerationOpExists, TolerationSeconds: new(int64(30)),
+			}},
+			wantState: NodeIncluded,
+		},
+		{
+			name: "Gt toleration tolerates nothing", node: taintedNode(corev1.Taint{
+				Key: "gpu-generation", Value: "8", Effect: corev1.TaintEffectNoSchedule,
+			}),
+			tolerations: []corev1.Toleration{{Key: "gpu-generation", Operator: corev1.TolerationOpGt, Value: "7"}},
+			wantState:   NodeUntolerated, wantMessage: "taint gpu-generation=8:NoSchedule is not tolerated",
+		},
+		{
+			name: "cordoned keeps Unschedulable", node: func() corev1.Node {
+				n := taintedNode(corev1.Taint{Key: corev1.TaintNodeUnschedulable, Effect: corev1.TaintEffectNoSchedule})
+				n.Spec.Unschedulable = true
+				return n
+			}(),
+			wantState: NodeUnschedulable, wantMessage: msgCordoned,
+		},
+		{
+			name: "not ready keeps NotReady", node: func() corev1.Node {
+				n := withReady(taintedNode(corev1.Taint{
+					Key: corev1.TaintNodeNotReady, Effect: corev1.TaintEffectNoExecute,
+				}), corev1.ConditionFalse)
+				return n
+			}(),
+			wantState: NodeNotReady, wantMessage: "Ready condition is False",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeClient{samples: map[string][]telemetry.Sample{tolerationNode: {sample(tolerationNode, "GPU-0")}}}
+			b := &Builder{Telemetry: client, Now: fixedClock()}
+			snap, err := b.Build(context.Background(), []corev1.Node{tt.node}, tt.tolerations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := snap.Nodes[0]
+			if got.State != tt.wantState || got.Message != tt.wantMessage {
+				t.Fatalf("Node = %+v, want state %s, message %q", got, tt.wantState, tt.wantMessage)
+			}
+			if fetched := len(client.fetched) == 1; fetched != (tt.wantState == NodeIncluded) {
+				t.Fatalf("fetched %v for state %s", client.fetched, got.State)
+			}
+		})
 	}
 }

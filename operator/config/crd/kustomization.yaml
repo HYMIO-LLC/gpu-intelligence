@@ -3,6 +3,7 @@
 # It should be run by config/default
 resources:
 - bases/gpu.hymio.dev_gpuhealthpolicies.yaml
+- bases/gpu.hymio.dev_gpuplacementrequests.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

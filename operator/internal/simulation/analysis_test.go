@@ -538,3 +538,13 @@ func TestSmoothingReducesBusyFlips(t *testing.T) {
 		}
 	}
 }
+
+// trimTrailingSpace removes the padding tabwriter leaves after an
+// empty last column.
+func trimTrailingSpace(data []byte) []byte {
+	lines := bytes.Split(data, []byte("\n"))
+	for i, line := range lines {
+		lines[i] = bytes.TrimRight(line, " ")
+	}
+	return bytes.Join(lines, []byte("\n"))
+}

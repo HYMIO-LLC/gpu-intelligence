@@ -22,6 +22,9 @@ resources:
 # default, aiding admins in cluster management. Those roles are
 # not used by the operator itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
+- gpuplacementrequest_admin_role.yaml
+- gpuplacementrequest_editor_role.yaml
+- gpuplacementrequest_viewer_role.yaml
 - gpuhealthpolicy_admin_role.yaml
 - gpuhealthpolicy_editor_role.yaml
 - gpuhealthpolicy_viewer_role.yaml

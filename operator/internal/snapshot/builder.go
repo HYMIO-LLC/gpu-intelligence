@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/scheduling"
@@ -23,6 +24,7 @@ const (
 	msgReadyMissing  = "Ready condition is missing"
 	msgFetchFailed   = "telemetry fetch failed: %v"
 	msgForeignSample = "telemetry returned a sample for Node %q"
+	msgUntolerated   = "taint %s is not tolerated"
 )
 
 // Builder builds snapshots from a Node list and a telemetry client.
@@ -44,11 +46,13 @@ func NewBuilder(client telemetry.Client) *Builder {
 // Build fetches GPU telemetry for every Node that can receive new
 // workloads and returns the samples as candidates.
 //
-// A Node is fetched only when it is Ready, not cordoned and not being
-// deleted. Taints are not evaluated, because whether a workload
-// tolerates them depends on the workload. Nodes are fetched one at a
-// time in name order; each fetch is bounded by the telemetry client's
-// own timeout.
+// A Node is fetched only when it is Ready, not cordoned, not being
+// deleted, and every NoSchedule or NoExecute taint on it is tolerated
+// by one of tolerations, the workload's. PreferNoSchedule taints are
+// soft and ignored, as is tolerationSeconds, as in the kube-scheduler
+// TaintToleration filter. Lt and Gt tolerations tolerate nothing (fail
+// closed). Nodes are fetched one at a time in name order; each fetch
+// is bounded by the telemetry client's own timeout.
 //
 // Build fails closed per Node: a failed fetch, or a fetch returning a
 // sample labelled with another Node, drops every sample of that Node
@@ -62,6 +66,7 @@ func NewBuilder(client telemetry.Client) *Builder {
 func (b *Builder) Build(
 	ctx context.Context,
 	nodes []corev1.Node,
+	tolerations []corev1.Toleration,
 ) (Snapshot, error) {
 	if b.Telemetry == nil {
 		return Snapshot{}, errors.New("telemetry client is required")
@@ -74,7 +79,7 @@ func (b *Builder) Build(
 
 	var snap Snapshot
 	for _, node := range sorted {
-		status, samples := b.observe(ctx, node)
+		status, samples := b.observe(ctx, node, tolerations)
 		snap.Nodes = append(snap.Nodes, status)
 		for _, s := range samples {
 			snap.Candidates = append(snap.Candidates, scheduling.Candidate{Sample: s})
@@ -103,10 +108,15 @@ func (b *Builder) Build(
 func (b *Builder) observe(
 	ctx context.Context,
 	node corev1.Node,
+	tolerations []corev1.Toleration,
 ) (NodeStatus, []telemetry.Sample) {
 	status := NodeStatus{Name: node.Name}
 
-	if state, message := schedulability(node); state != "" {
+	state, message := schedulability(node)
+	if state == "" {
+		state, message = toleration(node, tolerations)
+	}
+	if state != "" {
 		status.State = state
 		status.Message = message
 		return status, nil
@@ -159,6 +169,28 @@ func schedulability(node corev1.Node) (NodeState, string) {
 		return NodeNotReady, fmt.Sprintf("Ready condition is %s", c.Status)
 	}
 	return NodeNotReady, msgReadyMissing
+}
+
+// toleration returns NodeUntolerated when the Node has a NoSchedule or
+// NoExecute taint that no toleration tolerates, naming the first such
+// taint in the Node's order, or "" otherwise. It runs after
+// schedulability, because cordoned and not-ready Nodes carry automatic
+// taints and keep their own states.
+func toleration(node corev1.Node, tolerations []corev1.Toleration) (NodeState, string) {
+	for _, taint := range node.Spec.Taints {
+		if taint.Effect != corev1.TaintEffectNoSchedule && taint.Effect != corev1.TaintEffectNoExecute {
+			continue
+		}
+		tolerated := slices.ContainsFunc(tolerations, func(t corev1.Toleration) bool {
+			// Comparison operators (Lt, Gt) are disabled: such a
+			// toleration matches nothing.
+			return t.ToleratesTaint(logr.Discard(), &taint, false)
+		})
+		if !tolerated {
+			return NodeUntolerated, fmt.Sprintf(msgUntolerated, taint.ToString())
+		}
+	}
+	return "", ""
 }
 
 // sortedNodes validates Node names and returns a copy sorted by name.

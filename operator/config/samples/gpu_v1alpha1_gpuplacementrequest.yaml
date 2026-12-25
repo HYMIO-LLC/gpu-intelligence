@@ -1,0 +1,15 @@
+apiVersion: gpu.hymio.dev/v1alpha1
+kind: GPUPlacementRequest
+metadata:
+  labels:
+    app.kubernetes.io/name: operator
+    app.kubernetes.io/managed-by: kustomize
+  name: gpuplacementrequest-sample
+spec:
+  # Required: GPU memory the workload needs, in MiB; 0 means none.
+  memoryRequestMiB: 8192
+  scoreTolerance: 2
+  tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
