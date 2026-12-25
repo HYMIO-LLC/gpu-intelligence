@@ -1,0 +1,18 @@
+Fixture:   current-placement
+Evaluated: 2026-10-29T12:00:00Z
+Request:   max 80 °C, max 90 %, max age 2m0s, tie-break key "job-0003", score tolerance 2, current cur-node-b/GPU-curb-0
+
+Selected cur-node-b/GPU-curb-0 with score 85.300; 4 of 5 candidates eligible, 1 rejected. It is the current placement, kept inside the top group of 3 (best score 86.000).
+
+Eligible (4):
+  RANK  NODE        GPU         SCORE   TEMP °C  UTIL %  NOTE
+  1     cur-node-b  GPU-curb-0  85.300  40       21      selected, current placement
+  2     cur-node-c  GPU-curc-0  84.600  40       22      top group, not chosen
+  3     cur-node-a  GPU-cura-0  86.000  40       20      top group, not chosen
+  4     cur-node-d  GPU-curd-0  79.000  40       30
+
+Rejected (1):
+  NODE        GPU         REASON               DETAIL
+  cur-node-d  GPU-curd-1  TemperatureExceeded  temperature 85 °C exceeds limit 80 °C
+
+Expectations: PASS

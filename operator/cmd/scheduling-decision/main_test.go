@@ -35,6 +35,9 @@ const (
 	gpuW2        = "GPU-w2-0"
 	formatFlag   = "-format"
 	windowFlag   = "-telemetry-window"
+	jsonFormat   = "json"
+	logFormat    = "log"
+	textFormat   = "text"
 )
 
 // gpuSeries is one GPU as the DCGM exporter labels it in Prometheus.
@@ -355,6 +358,18 @@ func TestRunUsageErrors(t *testing.T) {
 			[]string{promFlag, unusedURL, "-score-tolerance", "2"},
 			exitError,
 			"invalid scheduling request",
+		},
+		{
+			"current node without GPU",
+			[]string{promFlag, unusedURL, "-current-node", worker2},
+			exitError,
+			"CurrentPlacement needs a Node name and a GPU UUID",
+		},
+		{
+			"current GPU without node",
+			[]string{promFlag, unusedURL, "-current-gpu", gpuW2},
+			exitError,
+			"CurrentPlacement needs a Node name and a GPU UUID",
 		},
 		{
 			"negative memory request",
@@ -686,6 +701,79 @@ func TestRunNoCandidatesCause(t *testing.T) {
 			}
 			if out.Summary != tt.wantSummary {
 				t.Fatalf("summary = %q, want %q", out.Summary, tt.wantSummary)
+			}
+		})
+	}
+}
+
+func TestRunCurrentPlacement(t *testing.T) {
+	current := []string{"-current-node", worker2, "-current-gpu", gpuW2}
+	tests := []struct {
+		name         string
+		args         []string
+		wantSelected string
+		wantKept     bool
+		wantSummary  string
+		wantNote     string
+	}{
+		{
+			// kind-worker3 scores 93, kind-worker2 79: outside the top group.
+			name:         "current GPU below the best is not kept",
+			args:         current,
+			wantSelected: worker3,
+			wantSummary:  "The current placement kind-worker2/GPU-w2-0 (79.000) is outside the top group.",
+			wantNote:     "current placement, outside the top group",
+		},
+		{
+			name:         "only eligible GPU is the current one",
+			args:         append([]string{"-memory-request-mib", "8192"}, current...),
+			wantSelected: worker2,
+			wantKept:     true,
+			wantSummary:  "It was the only eligible GPU. It is the current placement.",
+			wantNote:     "selected, current placement",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := prometheusServer(t, demoSeries, http.StatusOK)
+			for _, format := range []string{logFormat, jsonFormat, textFormat} {
+				args := append([]string{promFlag, server.URL, formatFlag, format}, tt.args...)
+				r := runWith(t, demoNodes(), args...)
+				if r.code != exitSelected {
+					t.Fatalf("%s: exit code = %d; stderr:\n%s", format, r.code, r.stderr)
+				}
+				switch format {
+				case logFormat:
+					var line map[string]any
+					if err := json.Unmarshal([]byte(r.stdout), &line); err != nil {
+						t.Fatal(err)
+					}
+					if line["selectedNode"] != tt.wantSelected || line["currentKept"] != tt.wantKept {
+						t.Fatalf("log selectedNode = %v, currentKept = %v; want %s, %v",
+							line["selectedNode"], line["currentKept"], tt.wantSelected, tt.wantKept)
+					}
+				case jsonFormat:
+					var out struct {
+						Request struct {
+							CurrentPlacement struct{ NodeName, GPUUUID string }
+						}
+						Summary string
+					}
+					if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
+						t.Fatal(err)
+					}
+					if p := out.Request.CurrentPlacement; p.NodeName != worker2 || p.GPUUUID != gpuW2 {
+						t.Fatalf("json request.currentPlacement = %+v", p)
+					}
+					if !strings.HasSuffix(out.Summary, tt.wantSummary) {
+						t.Fatalf("json summary = %q, want suffix %q", out.Summary, tt.wantSummary)
+					}
+				case textFormat:
+					if !strings.Contains(r.stdout, "current kind-worker2/GPU-w2-0") ||
+						!strings.Contains(r.stdout, tt.wantNote) {
+						t.Fatalf("text lacks the placement or note %q:\n%s", tt.wantNote, r.stdout)
+					}
+				}
 			}
 		})
 	}

@@ -58,6 +58,9 @@ func writeText(w io.Writer, r Report, fixture bool) error {
 	if memory {
 		fmt.Fprintf(&b, ", memory %g MiB", r.Request.MemoryRequestMiB)
 	}
+	if p := r.Request.CurrentPlacement; p != nil {
+		fmt.Fprintf(&b, ", current %s/%s", display(p.NodeName), display(p.GPUUUID))
+	}
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "\n%s\n", r.Summary)
 	if r.NoSelectionCause != "" {
@@ -74,13 +77,7 @@ func writeText(w io.Writer, r Report, fixture bool) error {
 		}
 		_, _ = fmt.Fprintln(tw, header+"NOTE")
 		for _, g := range r.Ranking {
-			note := ""
-			switch {
-			case g.Rank == 1:
-				note = "selected"
-			case g.TopGroup:
-				note = "top group, not chosen"
-			}
+			note := rankNote(g)
 			_, _ = fmt.Fprintf(tw, "  %d\t%s\t%s\t%.3f\t%g\t%g\t",
 				g.Rank, display(g.NodeName), display(g.GPUUUID),
 				g.Score, g.TemperatureCelsius, g.UtilizationPercent)
@@ -113,6 +110,21 @@ func writeText(w io.Writer, r Report, fixture bool) error {
 
 	_, err := w.Write(trimTrailingSpace(b.Bytes()))
 	return err
+}
+
+// rankNote is the NOTE column of a ranking row.
+func rankNote(g RankedGPU) string {
+	switch {
+	case g.Rank == 1 && g.Current:
+		return "selected, current placement"
+	case g.Rank == 1:
+		return "selected"
+	case g.Current:
+		return "current placement, outside the top group"
+	case g.TopGroup:
+		return "top group, not chosen"
+	}
+	return ""
 }
 
 func writeExpectation(b *bytes.Buffer, e Expectation) {

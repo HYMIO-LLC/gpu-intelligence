@@ -99,6 +99,12 @@ func TestRequestValidate(t *testing.T) {
 		{name: "memory request NaN", mutate: func(r *Request) { r.MemoryRequestMiB = math.NaN() }, wantErr: true},
 		{name: "memory request +Inf", mutate: func(r *Request) { r.MemoryRequestMiB = math.Inf(1) }, wantErr: true},
 		{name: "memory request -Inf", mutate: func(r *Request) { r.MemoryRequestMiB = math.Inf(-1) }, wantErr: true},
+		{name: "current placement", mutate: func(r *Request) { r.CurrentPlacement = Placement{nodeA, gpu1} }},
+		{name: "current placement without GPU", mutate: func(r *Request) { r.CurrentPlacement = Placement{NodeName: nodeA} }, wantErr: true},
+		{name: "current placement without Node", mutate: func(r *Request) { r.CurrentPlacement = Placement{GPUUUID: gpu1} }, wantErr: true},
+		{name: "current placement padded Node", mutate: func(r *Request) { r.CurrentPlacement = Placement{" node-a", gpu1} }, wantErr: true},
+		{name: "current placement padded GPU", mutate: func(r *Request) { r.CurrentPlacement = Placement{nodeA, "GPU-1 "} }, wantErr: true},
+		{name: "current placement blank GPU", mutate: func(r *Request) { r.CurrentPlacement = Placement{nodeA, " "} }, wantErr: true},
 	}
 
 	for _, tt := range tests {

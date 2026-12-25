@@ -3,6 +3,7 @@ Smoothing analysis, scheduling v0.2 (seed 20261127, request 80 °C / 90 % / 2m, 
 Readings averaged over the last N scrapes; GPU winner changes between two decisions one scrape apart.
 drift: each scrape moves from the previous one (util ±2, temp ±1)
 noise: each scrape scatters around a fixed value (util ±2, temp ±1)
++ placement: the second decision passes the first winner as the current placement (Week 10 Day 4)
 
 1. Random clusters, busy: integer 30-80 °C, 0-90 %
                        model  N=1       N=2       N=4       N=6
@@ -12,6 +13,10 @@ noise: each scrape scatters around a fixed value (util ±2, temp ±1)
     key, tolerance 0   noise  12.2%     5.5%      3.1%      1.8%
     key, tolerance 2   drift  10.5%     7.6%      5.4%      4.0%
     key, tolerance 2   noise  10.5%     5.5%      3.3%      1.5%
+    tol 0 + placement  drift  9.5%      7.0%      5.7%      4.0%
+    tol 0 + placement  noise  9.5%      4.4%      2.5%      1.1%
+    tol 2 + placement  drift  5.3%      4.5%      2.2%      1.9%
+    tol 2 + placement  noise  5.3%      3.1%      1.6%      0.5%
 
 2. Random clusters, idle: 0 %, integer 35-40 °C
                        model  N=1       N=2       N=4       N=6
@@ -21,6 +26,10 @@ noise: each scrape scatters around a fixed value (util ±2, temp ±1)
     key, tolerance 0   noise  39.6%     40.1%     38.4%     34.2%
     key, tolerance 2   drift  0.0%      3.9%      6.1%      7.5%
     key, tolerance 2   noise  0.0%      0.0%      0.0%      0.0%
+    tol 0 + placement  drift  39.6%     40.1%     36.5%     27.0%
+    tol 0 + placement  noise  39.6%     40.1%     36.8%     27.2%
+    tol 2 + placement  drift  0.0%      3.9%      6.1%      7.5%
+    tol 2 + placement  noise  0.0%      0.0%      0.0%      0.0%
 
 3. Lag: an idle GPU at 40 °C goes to 100 % utilization
     N=1 (window 15s): still eligible for 0 scrape(s) after the change (0s)

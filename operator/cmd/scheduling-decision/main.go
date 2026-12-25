@@ -10,12 +10,18 @@
 //	go run ./cmd/scheduling-decision -format text -memory-request-mib 8192
 //	go run ./cmd/scheduling-decision -context kind-hymio-dev -format json
 //	go run ./cmd/scheduling-decision -telemetry-window 0   # latest sample only
+//	go run ./cmd/scheduling-decision -current-node kind-worker2 -current-gpu GPU-0
 //
 // Telemetry is smoothed over -telemetry-window (default 1m): window
 // averages for temperature and utilization, the window peak for the
 // temperature limit, the lowest free memory of the window, and the
 // scrape time of the latest sample as the observation time. The window
 // must be shorter than -max-telemetry-age.
+//
+// -current-node and -current-gpu name the GPU the workload already
+// uses. It is kept while it is eligible and in the top group (within
+// -score-tolerance of the best score); otherwise the normal winner is
+// selected. Both flags or neither must be set.
 //
 // The log format (default) prints one structured JSON line: the
 // decision log fields of the simulation runner plus the telemetry
@@ -202,14 +208,20 @@ func parseFlags(args []string, stderr io.Writer) (options, int, bool) {
 		"smoothing window for GPU telemetry, shorter than -max-telemetry-age; 0 uses the latest sample")
 
 	req := &opts.request
-	fs.Float64Var(&req.MaxTemperatureCelsius, "max-temperature-celsius", 80, "highest eligible GPU temperature")
-	fs.Float64Var(&req.MaxUtilizationPercent, "max-utilization-percent", 90, "highest eligible GPU utilization")
-	fs.DurationVar(&req.MaxTelemetryAge, "max-telemetry-age", 2*time.Minute, "oldest usable reading")
+	fs.Float64Var(&req.MaxTemperatureCelsius, "max-temperature-celsius",
+		scheduling.DefaultMaxTemperatureCelsius, "highest eligible GPU temperature")
+	fs.Float64Var(&req.MaxUtilizationPercent, "max-utilization-percent",
+		scheduling.DefaultMaxUtilizationPercent, "highest eligible GPU utilization")
+	fs.DurationVar(&req.MaxTelemetryAge, "max-telemetry-age", scheduling.DefaultMaxTelemetryAge, "oldest usable reading")
 	fs.Float64Var(&req.MemoryRequestMiB, "memory-request-mib", 0,
 		"GPU memory the workload needs; 0 skips the memory check")
 	fs.StringVar(&req.TieBreakKey, "tie-break-key", "", "workload identity for the tie-break, for example a Pod UID")
 	fs.Float64Var(&req.ScoreTolerance, "score-tolerance", 0,
 		"score points within the best that compete; needs -tie-break-key")
+	fs.StringVar(&req.CurrentPlacement.NodeName, "current-node", "",
+		"Node of the workload's current GPU; needs -current-gpu")
+	fs.StringVar(&req.CurrentPlacement.GPUUUID, "current-gpu", "",
+		"UUID of the workload's current GPU, kept while in the top group; needs -current-node")
 
 	fs.Usage = func() {
 		_, _ = fmt.Fprintln(stderr, "usage: scheduling-decision -prometheus-url URL [flags]")

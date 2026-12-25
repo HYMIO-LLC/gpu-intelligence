@@ -1,0 +1,34 @@
+{
+  "name": "current-placement",
+  "description": "Score tolerance 2 with a current placement: the workload already uses GPU-curb-0, which is 0.7 below the best score and inside the top group, so it is kept although the tie-break key alone would pick GPU-curc-0. A current GPU outside the top group or rejected by Filter is never kept.",
+  "evaluatedAt": "2026-10-29T12:00:00Z",
+  "request": {"maxTemperatureCelsius": 80, "maxUtilizationPercent": 90, "maxTelemetryAge": "2m", "tieBreakKey": "job-0003", "scoreTolerance": 2, "currentPlacement": {"nodeName": "cur-node-b", "gpuUUID": "GPU-curb-0"}},
+  "nodes": [
+    {
+      "name": "cur-node-a",
+      "gpus": [
+        {"uuid": "GPU-cura-0", "note": "best score", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 20, "age": "15s"}, "expect": {"score": 86.0}}
+      ]
+    },
+    {
+      "name": "cur-node-b",
+      "gpus": [
+        {"uuid": "GPU-curb-0", "note": "current placement, 0.7 below the best", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 21, "age": "15s"}, "expect": {"score": 85.3}}
+      ]
+    },
+    {
+      "name": "cur-node-c",
+      "gpus": [
+        {"uuid": "GPU-curc-0", "note": "1.4 below the best", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 22, "age": "15s"}, "expect": {"score": 84.6}}
+      ]
+    },
+    {
+      "name": "cur-node-d",
+      "gpus": [
+        {"uuid": "GPU-curd-0", "note": "outside the top group", "temperatureCelsius": {"value": 40, "age": "15s"}, "utilizationPercent": {"value": 30, "age": "15s"}, "expect": {"score": 79.0}},
+        {"uuid": "GPU-curd-1", "note": "too hot", "temperatureCelsius": {"value": 85, "age": "15s"}, "utilizationPercent": {"value": 0, "age": "15s"}, "expect": {"reason": "TemperatureExceeded"}}
+      ]
+    }
+  ],
+  "expect": {"found": true, "selectedNode": "cur-node-b", "selectedGPU": "GPU-curb-0", "score": 85.3}
+}

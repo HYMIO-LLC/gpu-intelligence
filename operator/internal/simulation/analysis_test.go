@@ -97,6 +97,7 @@ const (
 type analysisConfig struct {
 	keyed     bool    // a distinct TieBreakKey per workload
 	tolerance float64 // ScoreTolerance, requires keyed when > 0
+	current   bool    // the rescan passes the first winner as CurrentPlacement
 }
 
 type analysisResult struct {
@@ -381,7 +382,8 @@ func averageScrapes(scrapes [][]scheduling.Candidate) []scheduling.Candidate {
 
 // runSmoothing returns the GPU flip rate, in percent, between two
 // decisions one scrape apart, each on readings averaged over window
-// scrapes. Window 1 is the unsmoothed engine.
+// scrapes. Window 1 is the unsmoothed engine. With cfg.current the
+// second decision is told the first winner is the current placement.
 func runSmoothing(t *testing.T, draw readingFunc, model scrapeModel, window int, cfg analysisConfig) float64 {
 	t.Helper()
 	engine := scheduling.NewEngine()
@@ -408,6 +410,9 @@ func runSmoothing(t *testing.T, draw readingFunc, model scrapeModel, window int,
 			continue
 		}
 		found++
+		if cfg.current {
+			req.CurrentPlacement = scheduling.Placement{NodeName: d.SelectedNode, GPUUUID: d.SelectedGPU}
+		}
 		next, err := engine.Select(averageScrapes(scrapes[1:]), req, testNow)
 		if err != nil {
 			t.Fatal(err)
@@ -448,7 +453,8 @@ func TestSmoothingReport(t *testing.T) {
 		analysisSeed, smoothingScrapeInterval)
 	b.WriteString("Readings averaged over the last N scrapes; GPU winner changes between two decisions one scrape apart.\n")
 	b.WriteString("drift: each scrape moves from the previous one (util ±2, temp ±1)\n")
-	b.WriteString("noise: each scrape scatters around a fixed value (util ±2, temp ±1)\n\n")
+	b.WriteString("noise: each scrape scatters around a fixed value (util ±2, temp ±1)\n")
+	b.WriteString("+ placement: the second decision passes the first winner as the current placement (Week 10 Day 4)\n\n")
 
 	configs := []struct {
 		name string
@@ -457,6 +463,8 @@ func TestSmoothingReport(t *testing.T) {
 		{"no key", analysisConfig{}},
 		{"key, tolerance 0", analysisConfig{keyed: true}},
 		{"key, tolerance 2", analysisConfig{keyed: true, tolerance: 2}},
+		{"tol 0 + placement", analysisConfig{keyed: true, current: true}},
+		{"tol 2 + placement", analysisConfig{keyed: true, tolerance: 2, current: true}},
 	}
 	for i, sc := range analysisScenarios {
 		fmt.Fprintf(&b, "%d. Random clusters, %s\n", i+1, sc.name)
@@ -485,6 +493,27 @@ func TestSmoothingReport(t *testing.T) {
 	}
 
 	checkGolden(t, filepath.Join("testdata", "reports", "smoothing.txt"), trimTrailingSpace(b.Bytes()))
+}
+
+// TestCurrentPlacementNeverFlipsMore checks the Week 10 Day 4 rule on
+// both scenarios and models: passing the current placement never makes
+// a rescan change the winner more often, for every window. In a
+// decision the placement can only move the previous winner first.
+func TestCurrentPlacementNeverFlipsMore(t *testing.T) {
+	for _, sc := range analysisScenarios {
+		for _, m := range scrapeModels {
+			for _, tol := range []float64{0, 2} {
+				for _, w := range smoothingWindows {
+					base := runSmoothing(t, sc.draw, m, w, analysisConfig{keyed: true, tolerance: tol})
+					sticky := runSmoothing(t, sc.draw, m, w, analysisConfig{keyed: true, tolerance: tol, current: true})
+					if sticky > base {
+						t.Fatalf("%s %s tolerance %g N=%d: %.1f%% with placement, %.1f%% without",
+							sc.name, m.name, tol, w, sticky, base)
+					}
+				}
+			}
+		}
+	}
 }
 
 // TestSmoothingReducesBusyFlips checks the Day 5 decision basis on

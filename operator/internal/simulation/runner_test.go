@@ -411,7 +411,7 @@ func TestRunExpectationMismatches(t *testing.T) {
 }
 
 // fakeEngine returns a fixed Decision, to prove Run refuses to explain
-// a decision that its ranking cannot reproduce.
+// a decision that contradicts itself.
 type fakeEngine struct {
 	decision scheduling.Decision
 	err      error
@@ -446,9 +446,22 @@ func TestRunRejectsInconsistentEngine(t *testing.T) {
 			wantErr: "select failed: boom",
 		},
 		{
-			name:    "found without eligible ranking",
-			engine:  fakeEngine{decision: scheduling.Decision{Rejections: real.Rejections}},
+			name: "found without eligible ranking",
+			engine: fakeEngine{decision: func() scheduling.Decision {
+				d := real
+				d.Found = false
+				return d
+			}()},
 			wantErr: "Found=false with 1 eligible GPUs",
+		},
+		{
+			name: "found with empty ranking",
+			engine: fakeEngine{decision: func() scheduling.Decision {
+				d := real
+				d.Ranking = nil
+				return d
+			}()},
+			wantErr: "Found=true with 0 eligible GPUs",
 		},
 		{
 			name: "different winner",
@@ -475,7 +488,7 @@ func TestRunRejectsInconsistentEngine(t *testing.T) {
 				d.Rejections = nil
 				return d
 			}()},
-			wantErr: "engine rejections disagree with Filter",
+			wantErr: "engine decision covers 1 of 2 candidates (1 ranked, 0 rejected)",
 		},
 	}
 
@@ -501,9 +514,9 @@ func TestRunInvalidRequest(t *testing.T) {
 		t.Fatalf("Run() error = %v, want ErrInvalidRequest", err)
 	}
 
-	// An engine that ignores the invalid request is still caught by Filter.
+	// An engine that ignores the invalid request is still refused.
 	_, err = Run(f, fakeEngine{})
-	if !errors.Is(err, scheduling.ErrInvalidRequest) || !strings.Contains(err.Error(), "filter failed") {
-		t.Fatalf("Run() error = %v, want filter failure", err)
+	if !errors.Is(err, scheduling.ErrInvalidRequest) {
+		t.Fatalf("Run() error = %v, want ErrInvalidRequest", err)
 	}
 }

@@ -18,7 +18,9 @@ const DecisionLogMessage = "GPU scheduling decision"
 // the Report. The only memory key is the requested amount
 // (memoryRequestMiB, 0 when no memory need was stated); no per-GPU free
 // or used memory is logged. The tie-break key itself is not logged,
-// only whether one was set.
+// only whether one was set. The current placement is not logged
+// either: currentKept, present only when a placement was given and a
+// GPU was selected, says whether the selection is that placement.
 func (r Report) LogValues() []any {
 	var kv []any
 	if r.Fixture != "" {
@@ -46,6 +48,9 @@ func (r Report) LogValues() []any {
 		"selectedGPU", sel.GPUUUID,
 		"score", sel.Score,
 	)
+	if r.Request.CurrentPlacement != nil {
+		kv = append(kv, "currentKept", sel.Current)
+	}
 	// margin is the selected score minus the runner-up score. With a
 	// score tolerance it can be negative.
 	if len(r.Ranking) > 1 {

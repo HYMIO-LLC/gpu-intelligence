@@ -30,6 +30,34 @@ type Request struct {
 	// for the check, not that the workload needs no memory. Memory
 	// does not affect the score.
 	MemoryRequestMiB float64
+
+	// CurrentPlacement is the GPU the workload already uses or was last
+	// recommended. The zero value means none. It is selected while it is
+	// eligible and in the top group; otherwise the normal winner is
+	// selected. It never makes a rejected GPU eligible, never changes a
+	// score and never widens the top group, so with ScoreTolerance 0 it
+	// only wins exact ties. The engine keeps no state: the caller passes
+	// the placement on every request.
+	CurrentPlacement Placement
+}
+
+// Placement identifies one GPU on one Node.
+type Placement struct {
+	NodeName string
+	GPUUUID  string
+}
+
+// IsZero reports whether neither field is set.
+func (p Placement) IsZero() bool {
+	return p.NodeName == "" && p.GPUUUID == ""
+}
+
+// matches reports whether c is the GPU p names. The zero Placement
+// matches nothing.
+func (p Placement) matches(c Candidate) bool {
+	return !p.IsZero() &&
+		c.Sample.NodeName == p.NodeName &&
+		c.Sample.GPUUUID == p.GPUUUID
 }
 
 // Candidate represents one GPU being considered for placement.
@@ -57,6 +85,11 @@ type Decision struct {
 
 	// Rejections records why other candidates were excluded.
 	Rejections []Rejection
+
+	// Ranking lists the eligible candidates in Rank order. When Found
+	// is true, Ranking[0] is the selection. It is empty, not nil, when
+	// nothing is eligible.
+	Ranking []Ranked
 }
 
 // Ranked is an eligible candidate in preference order.
@@ -67,6 +100,10 @@ type Ranked struct {
 	// TopGroup is true when Score is within ScoreTolerance of the best
 	// score. The first top-group entry is the engine's selection.
 	TopGroup bool
+
+	// Current is true when the candidate is the request's
+	// CurrentPlacement, whether or not it is in the top group.
+	Current bool
 }
 
 // Engine evaluates GPUs and returns a scheduling recommendation.

@@ -147,12 +147,17 @@ func TestLogValues(t *testing.T) {
 
 // TestLogValuesBounded checks that the number of log keys does not grow
 // with cluster size: no per-GPU lists in a log line. The bound is 17
-// since memoryRequestMiB was added in Week 8.
+// since memoryRequestMiB was added in Week 8, and 18 with a current
+// placement (currentKept, Week 10).
 func TestLogValuesBounded(t *testing.T) {
 	for _, f := range loadBundledFixtures(t) {
 		r := runFixture(t, f)
-		if n := len(r.LogValues()) / 2; n > 17 {
-			t.Errorf("%s: %d log keys, want at most 17", f.Name, n)
+		bound := 17
+		if f.Request.CurrentPlacement != nil {
+			bound = 18
+		}
+		if n := len(r.LogValues()) / 2; n > bound {
+			t.Errorf("%s: %d log keys, want at most %d", f.Name, n, bound)
 		}
 		for k, v := range logMap(t, r) {
 			switch v.(type) {

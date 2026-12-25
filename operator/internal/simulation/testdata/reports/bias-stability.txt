@@ -46,6 +46,7 @@ Bias and stability analysis, scheduling v0.2 (seed 20261127, request 80 °C / 90
   coldspot-bad-data      3.500    5.00           2.33 °C
   comfort-band           0.000    0.00           0.00 °C
   conflicting-samples    3.500    5.00           2.33 °C
+  current-placement      0.700    1.00           0.47 °C
   hotspot-rack           3.500    5.00           2.33 °C
   keyed-tie              0.000    0.00           0.00 °C
   lexical-tie            0.000    0.00           0.00 °C

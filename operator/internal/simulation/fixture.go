@@ -51,14 +51,22 @@ type Fixture struct {
 }
 
 // Request mirrors scheduling.Request with a JSON duration string.
-// TieBreakKey, ScoreTolerance and MemoryRequestMiB are optional.
+// TieBreakKey, ScoreTolerance, MemoryRequestMiB and CurrentPlacement
+// are optional.
 type Request struct {
-	MaxTemperatureCelsius float64  `json:"maxTemperatureCelsius"`
-	MaxUtilizationPercent float64  `json:"maxUtilizationPercent"`
-	MaxTelemetryAge       Duration `json:"maxTelemetryAge"`
-	TieBreakKey           string   `json:"tieBreakKey,omitempty"`
-	ScoreTolerance        float64  `json:"scoreTolerance,omitempty"`
-	MemoryRequestMiB      float64  `json:"memoryRequestMiB,omitempty"`
+	MaxTemperatureCelsius float64    `json:"maxTemperatureCelsius"`
+	MaxUtilizationPercent float64    `json:"maxUtilizationPercent"`
+	MaxTelemetryAge       Duration   `json:"maxTelemetryAge"`
+	TieBreakKey           string     `json:"tieBreakKey,omitempty"`
+	ScoreTolerance        float64    `json:"scoreTolerance,omitempty"`
+	MemoryRequestMiB      float64    `json:"memoryRequestMiB,omitempty"`
+	CurrentPlacement      *Placement `json:"currentPlacement,omitempty"`
+}
+
+// Placement mirrors scheduling.Placement.
+type Placement struct {
+	NodeName string `json:"nodeName"`
+	GPUUUID  string `json:"gpuUUID"`
 }
 
 // Node groups the GPUs reported for one Kubernetes Node name.
@@ -334,8 +342,9 @@ func (o Outcome) validate(
 }
 
 // RequestFrom converts a scheduling request into its report form.
+// A zero CurrentPlacement becomes nil.
 func RequestFrom(req scheduling.Request) Request {
-	return Request{
+	r := Request{
 		MaxTemperatureCelsius: req.MaxTemperatureCelsius,
 		MaxUtilizationPercent: req.MaxUtilizationPercent,
 		MaxTelemetryAge:       Duration(req.MaxTelemetryAge),
@@ -343,11 +352,15 @@ func RequestFrom(req scheduling.Request) Request {
 		ScoreTolerance:        req.ScoreTolerance,
 		MemoryRequestMiB:      req.MemoryRequestMiB,
 	}
+	if p := req.CurrentPlacement; !p.IsZero() {
+		r.CurrentPlacement = &Placement{NodeName: p.NodeName, GPUUUID: p.GPUUUID}
+	}
+	return r
 }
 
 // SchedulingRequest converts the fixture request.
 func (f Fixture) SchedulingRequest() scheduling.Request {
-	return scheduling.Request{
+	req := scheduling.Request{
 		MaxTemperatureCelsius: f.Request.MaxTemperatureCelsius,
 		MaxUtilizationPercent: f.Request.MaxUtilizationPercent,
 		MaxTelemetryAge:       time.Duration(f.Request.MaxTelemetryAge),
@@ -355,6 +368,10 @@ func (f Fixture) SchedulingRequest() scheduling.Request {
 		ScoreTolerance:        f.Request.ScoreTolerance,
 		MemoryRequestMiB:      f.Request.MemoryRequestMiB,
 	}
+	if p := f.Request.CurrentPlacement; p != nil {
+		req.CurrentPlacement = scheduling.Placement{NodeName: p.NodeName, GPUUUID: p.GPUUUID}
+	}
+	return req
 }
 
 // Candidates converts the fixture into scheduling candidates in file

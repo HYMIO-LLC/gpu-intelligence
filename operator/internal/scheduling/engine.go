@@ -22,8 +22,9 @@ func NewEngine() DefaultEngine {
 // When no candidate is eligible, Found is false, the selection fields
 // keep their zero values, and the result is not an error.
 //
-// The winner is the first entry of Rank: the first GPU of the top
-// group in tie-break order. With ScoreTolerance 0 that is the highest
+// The winner is the first entry of Rank: the request's
+// CurrentPlacement when it is eligible and in the top group, otherwise
+// the first GPU of the top group in tie-break order. With ScoreTolerance 0 that is the highest
 // score, ties broken by the TieBreakKey hash when a key is set, then
 // NodeName, then GPUUUID. With a tolerance, Score is the winner's own
 // score and can be up to ScoreTolerance below the best eligible score.
@@ -31,7 +32,8 @@ func NewEngine() DefaultEngine {
 // order.
 //
 // Rejections lists only candidates removed by Filter. Eligible GPUs
-// that are not chosen are not rejections.
+// that are not chosen are not rejections; they are in Ranking, which
+// is the Rank result the selection was taken from.
 func (DefaultEngine) Select(
 	candidates []Candidate,
 	request Request,
@@ -42,8 +44,8 @@ func (DefaultEngine) Select(
 		return Decision{}, err
 	}
 
-	decision := Decision{Rejections: filtered.Rejections}
 	ranked := Rank(filtered.Eligible, request)
+	decision := Decision{Rejections: filtered.Rejections, Ranking: ranked}
 	if len(ranked) == 0 {
 		return decision, nil
 	}

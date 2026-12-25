@@ -50,10 +50,104 @@ func TestRequestFromRoundTrip(t *testing.T) {
 		TieBreakKey:           "pod-1",
 		ScoreTolerance:        2,
 		MemoryRequestMiB:      8192,
+		CurrentPlacement:      scheduling.Placement{NodeName: "node-a", GPUUUID: "GPU-a"},
 	}
 	got := Fixture{Request: RequestFrom(want)}.SchedulingRequest()
 	if got != want {
 		t.Fatalf("round trip = %+v, want %+v", got, want)
+	}
+}
+
+func TestRequestFromWithoutPlacement(t *testing.T) {
+	if p := RequestFrom(scheduling.Request{}).CurrentPlacement; p != nil {
+		t.Fatalf("RequestFrom(zero placement).CurrentPlacement = %+v, want nil", p)
+	}
+}
+
+// TestExplainCurrentPlacement covers where a current placement can end
+// up: kept, outside the top group, rejected or gone from the snapshot.
+func TestExplainCurrentPlacement(t *testing.T) {
+	const (
+		tiedNode, tiedGPU = "pl-node-b", "GPU-b"
+		lowNode, lowGPU   = "pl-node-c", "GPU-c"
+		hotNode, hotGPU   = "pl-node-d", "GPU-d"
+	)
+	cs := []scheduling.Candidate{
+		analysisCandidate("pl-node-a", "GPU-a", 40, 20), // 86
+		analysisCandidate(tiedNode, tiedGPU, 40, 20),    // 86, tie
+		analysisCandidate(lowNode, lowGPU, 40, 40),      // 72
+		analysisCandidate(hotNode, hotGPU, 95, 0),       // TemperatureExceeded
+	}
+	tests := []struct {
+		name        string
+		node, gpu   string
+		candidates  []scheduling.Candidate
+		wantSummary string
+		wantNote    string
+		wantKept    bool
+	}{
+		{
+			name: "kept in a tie", node: tiedNode, gpu: tiedGPU, candidates: cs,
+			wantSummary: "It is the current placement, kept inside the top group of 2 (best score 86.000).",
+			wantNote:    "selected, current placement",
+			wantKept:    true,
+		},
+		{
+			name: "outside the top group", node: lowNode, gpu: lowGPU, candidates: cs,
+			wantSummary: "chose it. The current placement pl-node-c/GPU-c (72.000) is outside the top group.",
+			wantNote:    "current placement, outside the top group",
+		},
+		{
+			name: "rejected by Filter", node: hotNode, gpu: hotGPU, candidates: cs,
+			wantSummary: "The current placement pl-node-d/GPU-d is rejected (TemperatureExceeded).",
+		},
+		{
+			name: "not in the snapshot", node: "node-x", gpu: "GPU-x", candidates: cs,
+			wantSummary: "The current placement node-x/GPU-x is not in the snapshot.",
+		},
+		{
+			name: "only eligible GPU", node: lowNode, gpu: lowGPU, candidates: cs[2:],
+			wantSummary: "It was the only eligible GPU. It is the current placement.",
+			wantNote:    "selected, current placement",
+			wantKept:    true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := analysisRequest()
+			req.CurrentPlacement = scheduling.Placement{NodeName: tt.node, GPUUUID: tt.gpu}
+			r, err := Explain("", tt.candidates, req, testNow, scheduling.NewEngine())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(r.Summary, tt.wantSummary) {
+				t.Fatalf("Summary = %q, want suffix %q", r.Summary, tt.wantSummary)
+			}
+			var text bytes.Buffer
+			if err := WriteDecisionText(&text, r); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(text.String(), "current "+tt.node+"/"+tt.gpu) {
+				t.Fatalf("text request line misses the placement:\n%s", text.String())
+			}
+			if tt.wantNote != "" && !strings.Contains(text.String(), tt.wantNote) {
+				t.Fatalf("text misses note %q:\n%s", tt.wantNote, text.String())
+			}
+			if got := logMap(t, r)["currentKept"]; got != tt.wantKept {
+				t.Fatalf("currentKept = %v, want %v", got, tt.wantKept)
+			}
+		})
+	}
+}
+
+func TestLogValuesWithoutPlacementOmitsCurrentKept(t *testing.T) {
+	r, err := Explain("", []scheduling.Candidate{analysisCandidate("node-a", "GPU-a", 40, 20)},
+		analysisRequest(), testNow, scheduling.NewEngine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := logMap(t, r)["currentKept"]; ok {
+		t.Fatal("currentKept logged without a current placement")
 	}
 }
 

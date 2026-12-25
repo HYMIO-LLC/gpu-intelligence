@@ -56,6 +56,9 @@ var ErrInvalidRequest = errors.New("invalid scheduling request")
 // tolerance requires a non-empty TieBreakKey: without a key every
 // tolerance tie would go to the lexically first GPU.
 // MemoryRequestMiB must be finite and within [0, MaxMemoryRequestMiB].
+// CurrentPlacement is either zero or names both a Node and a GPU, each
+// without leading or trailing whitespace. A placement that matches no
+// candidate is valid: the GPU may be gone from the snapshot.
 func (r Request) Validate() error {
 	if math.IsNaN(r.MaxTemperatureCelsius) ||
 		math.IsInf(r.MaxTemperatureCelsius, 0) ||
@@ -118,6 +121,15 @@ func (r Request) Validate() error {
 			ErrInvalidRequest,
 			MaxMemoryRequestMiB,
 			r.MemoryRequestMiB,
+		)
+	}
+
+	if p := r.CurrentPlacement; !p.IsZero() && (!validName(p.NodeName) || !validName(p.GPUUUID)) {
+		return fmt.Errorf(
+			"%w: CurrentPlacement needs a Node name and a GPU UUID without surrounding whitespace, got %q/%q",
+			ErrInvalidRequest,
+			p.NodeName,
+			p.GPUUUID,
 		)
 	}
 

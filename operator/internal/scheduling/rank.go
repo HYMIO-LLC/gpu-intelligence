@@ -17,6 +17,8 @@ import (
 //
 // Tie-break order:
 //
+//  0. Inside the top group only, the request's CurrentPlacement
+//     first. Outside the top group it has no effect.
 //  1. With a non-empty TieBreakKey, FNV-1a 64 of
 //     key ‖ 0x00 ‖ NodeName ‖ 0x00 ‖ GPUUUID, ascending.
 //  2. NodeName ascending.
@@ -39,8 +41,12 @@ func Rank(eligible []Candidate, request Request) []Ranked {
 	entries := make([]entry, 0, len(eligible))
 	for _, c := range eligible {
 		entries = append(entries, entry{
-			ranked: Ranked{Candidate: c, Score: scoreCandidate(c, request)},
-			hash:   tieBreakHash(request.TieBreakKey, c),
+			ranked: Ranked{
+				Candidate: c,
+				Score:     scoreCandidate(c, request),
+				Current:   request.CurrentPlacement.matches(c),
+			},
+			hash: tieBreakHash(request.TieBreakKey, c),
 		})
 	}
 	if len(entries) == 0 {
@@ -67,11 +73,14 @@ func Rank(eligible []Candidate, request Request) []Ranked {
 			}
 			return 1
 		}
-		byScore := 0
-		if !a.ranked.TopGroup {
+		byScore, current := 0, 0
+		if a.ranked.TopGroup {
+			current = compareCurrent(a.ranked.Current, b.ranked.Current)
+		} else {
 			byScore = cmp.Compare(b.ranked.Score, a.ranked.Score)
 		}
 		return cmp.Or(
+			current,
 			byScore,
 			cmp.Compare(a.hash, b.hash),
 			compareCandidates(a.ranked.Candidate, b.ranked.Candidate),
@@ -83,6 +92,18 @@ func Rank(eligible []Candidate, request Request) []Ranked {
 		ranked = append(ranked, e.ranked)
 	}
 	return ranked
+}
+
+// compareCurrent orders the current placement first.
+func compareCurrent(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // tieBreakHash returns the keyed tie-break hash, or 0 for an empty key

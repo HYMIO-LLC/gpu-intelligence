@@ -59,7 +59,9 @@ const (
 // MemoryFreeMiB is set only when the request states a memory need; it
 // is the reading that admitted the GPU and never affects the rank.
 // PeakTemperatureCelsius is set only for a smoothed sample; it passed
-// the temperature limit and never affects the rank either.
+// the temperature limit and never affects the rank either. Current
+// marks the request's current placement; it ranks first only inside
+// the top group.
 type RankedGPU struct {
 	Rank                   int      `json:"rank"`
 	NodeName               string   `json:"nodeName"`
@@ -70,6 +72,8 @@ type RankedGPU struct {
 	UtilizationPercent     float64  `json:"utilizationPercent"`
 	MemoryFreeMiB          *float64 `json:"memoryFreeMiB,omitempty"`
 	TopGroup               bool     `json:"topGroup,omitempty"`
+	// Current marks the request's current placement.
+	Current bool `json:"current,omitempty"`
 }
 
 // RejectedGPU is a candidate removed by Filter.
@@ -88,9 +92,9 @@ type Expectation struct {
 
 // Run evaluates the fixture with engine and explains the decision.
 //
-// The ranking comes from scheduling.Filter and scheduling.Rank. If it
-// disagrees with the engine's Decision, Run returns an error rather
-// than an explanation that does not match the real result.
+// The ranking is the engine's own (Decision.Ranking). If the Decision
+// is not self-consistent, Run returns an error rather than an
+// explanation that does not match the real result.
 func Run(f Fixture, engine scheduling.Engine) (Report, error) {
 	r, err := Explain(f.Name, f.Candidates(), f.SchedulingRequest(), f.EvaluatedAt, engine)
 	if err != nil {
@@ -113,13 +117,14 @@ func Explain(
 	now time.Time,
 	engine scheduling.Engine,
 ) (Report, error) {
+	// The details below assume a valid request, even if engine does not
+	// check it.
+	if err := req.Validate(); err != nil {
+		return Report{}, err
+	}
 	decision, err := engine.Select(candidates, req, now)
 	if err != nil {
 		return Report{}, fmt.Errorf("select failed: %w", err)
-	}
-	filtered, err := scheduling.Filter(candidates, req, now)
-	if err != nil {
-		return Report{}, fmt.Errorf("filter failed: %w", err)
 	}
 
 	r := Report{
@@ -128,7 +133,7 @@ func Explain(
 		Request:     RequestFrom(req),
 		Candidates:  len(candidates),
 		Found:       decision.Found,
-		Ranking:     rankGPUs(filtered.Eligible, req),
+		Ranking:     rankGPUs(decision.Ranking, req),
 		Rejected:    explainRejections(decision.Rejections, candidates, req, now),
 		Reasons:     map[string]int{},
 	}
@@ -136,7 +141,7 @@ func Explain(
 		r.Reasons[rej.Reason]++
 	}
 
-	if err := checkConsistent(decision, filtered, r.Ranking); err != nil {
+	if err := checkConsistent(decision, len(candidates), r.Ranking); err != nil {
 		return Report{}, err
 	}
 	if r.Found {
@@ -148,9 +153,8 @@ func Explain(
 	return r, nil
 }
 
-// rankGPUs converts scheduling.Rank output into report rows.
-func rankGPUs(eligible []scheduling.Candidate, req scheduling.Request) []RankedGPU {
-	ranked := scheduling.Rank(eligible, req)
+// rankGPUs converts the engine's ranking into report rows.
+func rankGPUs(ranked []scheduling.Ranked, req scheduling.Request) []RankedGPU {
 	ranking := make([]RankedGPU, 0, len(ranked))
 	for i, r := range ranked {
 		s := r.Candidate.Sample
@@ -162,6 +166,7 @@ func rankGPUs(eligible []scheduling.Candidate, req scheduling.Request) []RankedG
 			TemperatureCelsius: s.TemperatureCelsius.Value,
 			UtilizationPercent: s.UtilizationPercent.Value,
 			TopGroup:           r.TopGroup,
+			Current:            r.Current,
 		}
 		if s.PeakTemperatureCelsius != nil {
 			peak := s.PeakTemperatureCelsius.Value
@@ -189,9 +194,13 @@ func topGroupSize(ranking []RankedGPU) int {
 	return n
 }
 
+// checkConsistent rejects a Decision that contradicts itself: Found
+// without a ranking, a winner that is not the first ranked GPU, or
+// candidates that are neither ranked nor rejected. Whether the ranking
+// is Rank over Filter is the engine's contract, tested in scheduling.
 func checkConsistent(
 	d scheduling.Decision,
-	filtered scheduling.FilterResult,
+	candidates int,
 	ranking []RankedGPU,
 ) error {
 	if d.Found != (len(ranking) > 0) {
@@ -211,8 +220,11 @@ func checkConsistent(
 			)
 		}
 	}
-	if !slices.Equal(d.Rejections, filtered.Rejections) {
-		return fmt.Errorf("engine rejections disagree with Filter")
+	if n := len(ranking) + len(d.Rejections); n != candidates {
+		return fmt.Errorf(
+			"engine decision covers %d of %d candidates (%d ranked, %d rejected)",
+			n, candidates, len(ranking), len(d.Rejections),
+		)
 	}
 	return nil
 }
@@ -243,6 +255,10 @@ func summarize(r Report) string {
 	switch {
 	case len(r.Ranking) == 1:
 		b.WriteString(" It was the only eligible GPU.")
+	case sel.Current && group > 1:
+		fmt.Fprintf(&b, " It is the current placement, kept inside the top group of %d (best score %.3f).",
+			group, bestScore(r.Ranking))
+		return b.String()
 	case group > 1 && r.Request.ScoreTolerance > 0:
 		fmt.Fprintf(&b, " %d GPUs within tolerance %g of the best score %.3f; the tie-break (%s) chose it.",
 			group, r.Request.ScoreTolerance, bestScore(r.Ranking), tieBreak)
@@ -254,7 +270,33 @@ func summarize(r Report) string {
 		fmt.Fprintf(&b, " It leads %s/%s (%.3f) by %.3f.",
 			next.NodeName, next.GPUUUID, next.Score, sel.Score-next.Score)
 	}
+	b.WriteString(currentNote(r))
 	return b.String()
+}
+
+// currentNote says where the current placement ended up when the
+// summary has not explained it yet. It is empty without a placement.
+func currentNote(r Report) string {
+	p := r.Request.CurrentPlacement
+	if p == nil {
+		return ""
+	}
+	for _, g := range r.Ranking {
+		if g.Current && g.Rank == 1 {
+			return " It is the current placement."
+		}
+		if g.Current {
+			return fmt.Sprintf(" The current placement %s/%s (%.3f) is outside the top group.",
+				g.NodeName, g.GPUUUID, g.Score)
+		}
+	}
+	for _, g := range r.Rejected {
+		if g.NodeName == p.NodeName && g.GPUUUID == p.GPUUUID {
+			return fmt.Sprintf(" The current placement %s/%s is rejected (%s).",
+				g.NodeName, g.GPUUUID, g.Reason)
+		}
+	}
+	return fmt.Sprintf(" The current placement %s/%s is not in the snapshot.", p.NodeName, p.GPUUUID)
 }
 
 // bestScore returns the highest score in a non-empty ranking.
