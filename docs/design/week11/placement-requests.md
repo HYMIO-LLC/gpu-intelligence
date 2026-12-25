@@ -1,0 +1,314 @@
+# Week 11 — Placement Requests and Claims
+
+## Schedule
+
+Status: Days 1–2 done 12/25 (planned 12/21–12/22; Week 10 Days 4–5
+ran until 12/23). Days 3–5 and the Day 2 decisions **approved
+12/25**; the schedule is kept and the late start is caught up within
+the week. Dates follow the calendar week, as in
+Week 10 (Monday to Thursday, then Saturday).
+
+| Day | Date | Work | Commit type |
+|---|---|---|---|
+| 1 | 12/21 | Week 11 plan: Week 10 Day 3 decisions recorded (approved 12/25), scope, carried-over work, schedule (done 12/25) | `docs` |
+| 2 | 12/22 | Design: `GPUPlacementRequest` API, controller, claims ledger, tolerations in the snapshot, explanation package, test plan (done 12/25) | `docs` |
+| 3 | 12/23 | Explanation package split; engine v0.3 (`ClaimedMiB`, `InvalidClaim`); tolerations in the snapshot and the decision command; `GPUPlacementRequest` types and generated manifests | `feat` |
+| 4 | 12/24 | `GPUPlacementRequest` controller on the leader: decide once, claim in status, TTL cleanup, metrics on the manager; envtest | `feat` |
+| 5 | 12/26 | kind validation (Week 10 Day 2 scenarios plus placement requests), `make test-e2e`; Week 11 review and regression | `test`, `docs` |
+
+## Day 1 — Plan
+
+### Inputs
+
+| Input | Source |
+|---|---|
+| Six decision API decisions, **approved 12/25** as proposed | `week10/decision-api.md`, Day 3 |
+| Claims design (leader-serialized ledger, `ClaimTTL`, fail-closed rules) | `week8/capacity-model.md`, Day 5 |
+| `PlacementSpec` (required memory, defaults, fallback tie-break key), current placement, `Decision.Ranking` | Week 10 Day 4 |
+| `hymio_gpu_scheduling_*` metrics, nil-safe, bounded labels | Week 10 Day 5 |
+| Taints not evaluated by the snapshot; tolerations belong to the request | `week9/node-snapshot.md`, Day 2 |
+| Carried over: Week 10 Day 2 kind validation, `make test-e2e` | Week 10 review, findings 1 and 4 |
+
+The approved decisions, as they apply to this week:
+
+| # | Decision | This week |
+|---|---|---|
+| 1 | Decisions are served through a namespaced `GPUPlacementRequest` custom resource | Days 3–4 |
+| 2 | `memoryRequestMiB` required; a request is decided once; tolerations in the request | Days 3–4 |
+| 3 | `TieBreakKey` = `spec.tieBreakKey`, else `metadata.uid` | Day 4 (`PlacementSpec.Request(uid)`, done in Week 10) |
+| 4 | Current placement preferred inside the top group, no new parameter | Done in Week 10; exposed in the spec on Day 3 |
+| 5 | Claims in Week 11, in the request status, not a separate resource; `ClaimTTL` 10 m; `InvalidClaim` per candidate | Days 3–4 |
+| 6 | CRD, controller and claims in Week 11; fault injection in Week 12 | This plan |
+
+### Scope
+
+In Week 11:
+
+| Item | Day |
+|---|---|
+| `GPUPlacementRequest` API (`gpu.hymio.dev/v1alpha1`), immutable spec, decision and claim in status | 3 |
+| Engine v0.3: claimed memory subtracted before admission; `InvalidClaim` | 3 |
+| Snapshot evaluates taints against the request's tolerations: new Node state `Untolerated` | 3 |
+| Explanation (Report, summary, log values, metrics) usable by the manager | 3 |
+| Controller on the leader, claims ledger rebuilt per decision, TTL cleanup, metrics served by the manager | 4 |
+| envtest for the controller; kind validation of the command and the controller | 4–5 |
+
+Not in Week 11:
+
+| Item | Why |
+|---|---|
+| Fault injection and degraded modes | Week 12 (decision 6) |
+| HTTP front end for requests | Week 10 Day 3: can be added later as a thin layer creating the same object |
+| Claim release on Pod deletion | Needs a Pod watch and an owner link; the request's deletion and `ClaimTTL` release claims this week |
+| Whole-GPU claims for `memoryRequestMiB: 0` | Week 10 decision 5, question 4: `0` claims nothing |
+| Binding Pods, node selectors or affinity written for the caller | The subsystem recommends only |
+| One query per metric for all Nodes | Week 10 Day 2: a 100-Node smoothed snapshot takes 1.9 s |
+| Real dcgm-exporter relabel, system diagrams | Need a real GPU Node and a LaTeX toolchain |
+
+### Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| Docker Desktop still not running (backend stuck since 12/10, no socket) | No kind run on Day 5; Week 10 Day 2 stays open a second week | Restart Docker Desktop before Day 5; envtest covers the controller without kind |
+| Week 11 starts four days late | Days 3–5 have less time than planned | Schedule kept (decision 6): the work is caught up within the week; anything unfinished is listed in the Week 11 review |
+| First writes to the API by the scheduling subsystem | A bug can claim memory that is never used | Claims expire after `ClaimTTL`; every claim is visible with `kubectl get gpuplacementrequests -A` |
+
+## Day 2 — Design
+
+Document only. Sections marked "decision" are listed in Decisions
+at the end (approved 12/25).
+
+### Purpose Change
+
+Until now the subsystem never wrote to Kubernetes. From Day 4 the
+manager writes `GPUPlacementRequest` status (decision and claim) and
+deletes finished requests after their TTL. It still never binds,
+creates or changes Pods, and never writes Nodes. The architecture
+document's Purpose is updated when the controller lands (Day 4).
+
+### Packages
+
+| Package | Change | Must not |
+|---|---|---|
+| `api/v1alpha1` | New `gpuplacementrequest_types.go`; generated deepcopy, CRD and RBAC | Contain logic beyond validation markers |
+| `internal/scheduling` | `Candidate.ClaimedMiB`, `ReasonInvalidClaim` (v0.3) | Know where claims come from |
+| `internal/snapshot` | `Build` takes tolerations; `NodeUntolerated` | List or write objects |
+| `internal/explain` (new) | `Explain`, `Report`, ranking and rejection rows, summary, `LogValues`, decision text and JSON writers, `SchedulingMetrics`, moved from `simulation` | Load fixtures; import controller-runtime |
+| `internal/simulation` | Fixtures, `Run`, expectations, analyses; builds on `explain` | Be imported by the manager |
+| `internal/claims` (new) | `Claim`, active-claim sum per GPU at a given `now`, applying it to candidates | Read the clock; import controller-runtime |
+| `internal/controller` | `gpuplacementrequest_controller.go` and its status and claim helpers | Hold claims in memory between decisions |
+
+**Explanation package (decision 1).** The architecture rule says the
+manager must not import `simulation`, but the controller needs
+`Explain` (summary, no-selection cause, reason counts) and the
+metrics. Moving the explanation into `internal/explain` keeps the rule
+and leaves fixtures out of the manager image. `simulation.Report`
+embeds `explain.Report` and adds `Fixture` and `Expectation`; the
+report goldens, the 18 fixtures and the command outputs must stay
+byte-identical, which is the check that the move changed nothing.
+
+### API: `GPUPlacementRequest`
+
+Namespaced, `gpu.hymio.dev/v1alpha1`, short name `gpr`, status
+subresource. Scaffolded with `kubebuilder create api --group gpu
+--version v1alpha1 --kind GPUPlacementRequest` (kubebuilder 4.16 is
+installed), so `PROJECT`, samples and the admin/editor/viewer roles
+follow the `GPUHealthPolicy` layout.
+
+Spec, immutable (`+kubebuilder:validation:XValidation:rule="self ==
+oldSelf"`, message `spec is immutable; create a new request`):
+
+| Field | Go type | Validation and default | Maps to |
+|---|---|---|---|
+| `memoryRequestMiB` | `*int64` | **Required**, minimum 0 | `PlacementSpec.MemoryRequestMiB` |
+| `maxTemperatureCelsius` | `*int32` | [1, 120], default 80 | `MaxTemperatureCelsius` |
+| `maxUtilizationPercent` | `*int32` | [1, 100], default 90 | `MaxUtilizationPercent` |
+| `maxTelemetryAge` | `*metav1.Duration` | Default `2m`; must exceed the controller's telemetry window (checked by the controller) | `MaxTelemetryAge` |
+| `scoreTolerance` | `int32` | [0, 100], default 0 | `ScoreTolerance` (decision 4) |
+| `tieBreakKey` | `string` | Optional, at most 253 characters | `TieBreakKey`; empty → `metadata.uid` |
+| `currentPlacement` | `*GPUPlacement{nodeName, gpuUUID}` | Optional; both fields required when present | `CurrentPlacement` |
+| `tolerations` | `[]corev1.Toleration` | Optional, at most 32; operators `Lt` and `Gt` are an invalid request | Snapshot |
+| `ttlSecondsAfterDecided` | `*int32` | Minimum 0, default 3600 | Controller |
+
+Number types (decision 4): Kubernetes API conventions avoid floats
+and controller-gen needs `allowDangerousTypes` for them. The limits
+are integers already; `scoreTolerance` becomes whole score points
+(fixtures and the Week 7–10 analyses only use 0–3). The internal `Request`
+keeps `float64`.
+
+Status:
+
+| Field | Meaning |
+|---|---|
+| `observedGeneration` | Generation decided (always 1, because the spec is immutable) |
+| `conditions` | `Decided`, see below |
+| `decidedAt` | `metav1.Time` of the snapshot (`TakenAt`), the `now` of the decision |
+| `selectedNode`, `selectedGPU` | The winner; empty without a selection |
+| `score` | Winner's score as a decimal string with three places (`"85.300"`), as in the text report |
+| `currentKept` | True when `currentPlacement` was given and selected |
+| `noSelectionCause` | `NoCandidates`, `TelemetryUnavailable`, `LimitsExceeded`, `Mixed`; empty with a selection |
+| `summary` | The report summary sentence |
+| `reasons` | `map[string]int32`, rejection counts by reason |
+| `nodeStates` | `map[string]int32`, Node counts by snapshot state |
+| `claim` | `{nodeName, gpuUUID, memoryMiB, expiresAt}`; only when a GPU was selected and `memoryRequestMiB > 0` |
+
+The per-GPU ranking and rejections are not stored (they grow with the
+cluster); they go to the controller's decision log line, as in Week
+10 Day 3.
+
+Condition `Decided`:
+
+| Status | Reason | When |
+|---|---|---|
+| True | `Selected` | A GPU was selected |
+| True | `NoEligibleGPU` | Nothing eligible, including every telemetry fetch failing (`noSelectionCause: TelemetryUnavailable`) |
+| True | `InvalidRequest` | `PlacementSpec.Request` failed, `Lt`/`Gt` tolerations, or `maxTelemetryAge` not above the window. Message is the validation error |
+
+`Decided=True` is final: the controller never decides a request again.
+The caller creates a new request to retry, as decided in Week 10.
+
+Printer columns: `Decided` (reason), `Node`, `GPU`, `Score`, `Age`.
+
+### Tolerations in the Snapshot
+
+`Build(ctx, nodes, tolerations)`; the decision command passes its
+`-toleration` flags, the controller the request's spec. New state:
+
+| State | Rule | Fetched |
+|---|---|---|
+| `Untolerated` | The Node has a taint with effect `NoSchedule` or `NoExecute` that no toleration tolerates | No |
+
+| Rule | Behaviour |
+|---|---|
+| Order | Terminating, Unschedulable, NotReady, **Untolerated**. Cordoned and not-ready Nodes carry automatic taints (`node.kubernetes.io/unschedulable`, `not-ready`); checking them first keeps today's states and messages |
+| Matching | `corev1.Toleration.ToleratesTaint` with comparison operators disabled: an `Lt`/`Gt` toleration tolerates nothing (fail closed); the controller rejects such requests before the snapshot |
+| `PreferNoSchedule` | Ignored (soft) |
+| `tolerationSeconds` | Ignored, as in the kube-scheduler TaintToleration filter |
+| Message | `taint nvidia.com/gpu=present:NoSchedule is not tolerated`, the first untolerated taint in the Node's order |
+
+Decision command (decision 3): taints are now always evaluated. A
+repeated `-toleration key[=value]:Effect` flag (`key:Effect` means
+`Exists`, `Effect` may be empty for all effects) builds the list. The
+kind control plane's `NoSchedule` taint moves it from `NoGPUTelemetry`
+to `Untolerated`, one fetch fewer; the workers are untainted, so the
+Week 9 and Week 10 kind results do not change.
+
+### Engine v0.3
+
+As designed in Week 8 Day 5, unchanged:
+
+| Change | Rule |
+|---|---|
+| `Candidate.ClaimedMiB float64` | Set by the caller; 0 keeps v0.2 behaviour on every fixture |
+| Check | Only with a memory request: `ClaimedMiB` NaN, ±Inf or negative → `InvalidClaim` (before the memory check); then `FreeMiB − ClaimedMiB ≥ MemoryRequestMiB`, else `InsufficientMemory` |
+| Score | Unchanged |
+| Explanation | `free 24000 MiB, claimed 16000 MiB, available 8000 MiB below request 16000 MiB`; ranking rows carry `claimedMiB` (JSON only, omitted when 0) |
+| Fixtures | Optional per-GPU `claimedMiB`; new fixture `claims` |
+| No-selection cause | `InvalidClaim` counts as `TelemetryUnavailable` like every non-limit reason (bad input data); `noSelectionCause` needs no change |
+
+### Claims Ledger (decision 2)
+
+Week 8 proposed a ledger loaded once by the leader, with readiness
+false until loaded. Decided: **no in-memory ledger.** Each decision
+lists all `GPUPlacementRequest` objects through the manager's API
+reader (uncached, a consistent read from the API server) and sums the
+active claims.
+
+| Property | How |
+|---|---|
+| Serialized | The controller runs on the leader only (controller-runtime default) with `MaxConcurrentReconciles: 1`, and the reconciler holds a mutex from the list to the status write |
+| No stale reads | The cache can lag the reconciler's own last write; an uncached list after a successful write cannot. This is what prevents D5 (two decisions on the same memory) |
+| Restart and leader change | Nothing to load: the next decision lists again. No readiness gate needed |
+| Release | Deleting the request (by the caller or the TTL) removes its claim; `expiresAt ≤ now` ignores it |
+| Cost | One list per decision, next to 11 telemetry queries per GPU Node |
+
+`internal/claims`:
+
+| Function | Rule |
+|---|---|
+| `Active(claims, now)` | Claims with `now < ExpiresAt`; a claim with a future `CreatedAt` is still active (clock skew, Week 8) |
+| `Apply(candidates, claims, now)` | Sets `ClaimedMiB` per (Node, GPU UUID) as the sum of active claims; a claim for a GPU that is not a candidate is kept and has no effect |
+| Validation | A claim with negative or zero memory, an empty Node or GPU, or a zero expiry makes the sum for that GPU NaN, so the engine rejects that GPU with `InvalidClaim` instead of failing every decision (Week 10 decision 5) |
+
+The request being decided is excluded from the sum (it has no claim
+yet; a retried status write must not count itself).
+
+### Controller
+
+`GPUPlacementRequestReconciler`:
+
+| Field | Meaning |
+|---|---|
+| `Client`, `APIReader` | Cached client for Nodes and the request; uncached reader for the ledger list |
+| `Telemetry` | Its own `PrometheusClient` with `Window` = `--placement-telemetry-window` (default 1m). `GPUHealthPolicy` keeps instant queries (Week 9 decision 5) |
+| `Engine` | `scheduling.Engine` |
+| `Metrics` | `*explain.SchedulingMetrics` registered in controller-runtime's `metrics.Registry`; nil-safe |
+| `ClaimTTL` | `--claim-ttl`, default 10m |
+| `Now` | Injectable clock; nil means `time.Now` |
+
+Set up only when `PROMETHEUS_URL` is set (decision 5): without
+telemetry every request would be decided `NoEligibleGPU` for good.
+The manager logs that placement requests are disabled.
+
+Reconcile:
+
+1. Get the request; `IsNotFound` → nothing to do (its claim is gone
+   with it).
+2. Decided: when `decidedAt + ttlSecondsAfterDecided` has passed,
+   delete it; otherwise `RequeueAfter` the remaining time.
+3. Build the request with `PlacementSpec.Request(string(uid))` and
+   check tolerations and `maxTelemetryAge`; on error write
+   `Decided/InvalidRequest`.
+4. Take the mutex. List Nodes, build the snapshot with the
+   tolerations, list requests through `APIReader`, apply active claims
+   at `TakenAt` (excluding this request), `Select` with `now =
+   TakenAt`, explain.
+5. Write status with the decision and, when selected with memory
+   requested, the claim (`expiresAt = TakenAt + ClaimTTL`), in
+   `retry.RetryOnConflict` with an optimistic-lock merge patch, as in
+   `GPUHealthPolicy`.
+6. Release the mutex; record metrics with the duration of steps 4–5;
+   log the decision line (`LogValues` plus namespace and name).
+
+| Failure | Behaviour |
+|---|---|
+| Telemetry fetches fail | A decision (`NoEligibleGPU`, `TelemetryUnavailable`), not an error |
+| Snapshot error (context ended, invalid Node list) or ledger list fails | Return the error; nothing written, nothing claimed; controller-runtime backs off |
+| Status write fails | Return the error: the decision is not visible and nothing is claimed. The retry makes a new decision |
+| Conflict on the write | Retried by `RetryOnConflict`; the spec is immutable, so only a concurrent status writer can conflict |
+
+RBAC (generated from markers): `gpuplacementrequests` get, list,
+watch, update, patch, delete; `/status` get, update, patch; Nodes
+unchanged (get, list, watch). No finalizer: the request's deletion is
+the release.
+
+### Test Plan
+
+| Area | Test | Proves |
+|---|---|---|
+| explain | Existing goldens, fixtures and command tests unchanged | The move changed no output |
+| scheduling | `TestFilterClaims` | Claimed 0 = v0.2 on all fixtures; available equal to request / 1 MiB below; claimed above free; NaN, ±Inf, negative → `InvalidClaim`; request 0 ignores claims |
+| simulation | `claims` fixture, golden, bias row; sequence check: the Week 8 two-decision example oversubscribes without claims and rejects decision B with them | Claims prevent D1 |
+| claims | `TestActive`, `TestApply` | Expiry exactly at `expiresAt`; future `CreatedAt`; sums per GPU; unknown GPU; invalid claim → NaN for that GPU only |
+| snapshot | `TestBuildTolerations` | Each effect, `Exists`/`Equal`, empty key, `PreferNoSchedule` ignored, `Lt`/`Gt` fail closed, order with cordoned and not-ready Nodes, untolerated Nodes not fetched |
+| command | `TestRunTolerations`, usage errors | Flag parsing; tainted Node `Untolerated` without a toleration and `Included` with one |
+| API (envtest) | Validation cases | Missing `memoryRequestMiB` rejected; defaults applied; out-of-range limits; spec update rejected |
+| controller (envtest, Ginkgo) | Lifecycle | Selected with claim; decided once (no second decision after status changes); TTL deletion; `InvalidRequest`; telemetry down → `TelemetryUnavailable` |
+| controller (envtest) | Claims | Two requests for 16000 MiB on one 24000 MiB GPU: the second goes elsewhere or `InsufficientMemory`; expired claim ignored; deleted request releases memory |
+| controller | Concurrency | 20 requests created at once against one GPU: claimed sum never exceeds free memory (race detector) |
+| controller | Metrics | Isolated registry; one decision per request; nil metrics safe |
+| kind (Day 5) | Week 10 Day 2 scenarios; `kubectl apply` of a request and `kubectl get gpr`; claim visible; second request avoids the claimed memory; TTL deletion with a short TTL; `/metrics` shows `hymio_gpu_scheduling_*` | End to end, recorded in `docs/e2e/week11/day5/` |
+
+### Decisions (12/25)
+
+Decisions 1–5 approved as proposed; decision 6 changed: the schedule
+is kept.
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | How the manager gets the explanation without importing `simulation` | Move it into a new `internal/explain`; outputs byte-identical |
+| 2 | Ledger | Rebuilt for every decision from an uncached list; no in-memory ledger and no readiness gate (replaces the Week 8 load-once ledger) |
+| 3 | Taints in the decision command | Always evaluated; repeated `-toleration` flag; `Lt`/`Gt` tolerate nothing |
+| 4 | API number types | Integer `scoreTolerance` (whole points) and limits; `score` in status as a decimal string |
+| 5 | Controller without Prometheus | Not set up when `PROMETHEUS_URL` is empty; own telemetry client with a 1m window; flags `--placement-telemetry-window`, `--claim-ttl` |
+| 6 | Schedule | **Unchanged**: Days 3–5 as planned; the late start is caught up within the week; Week 12 (fault injection) is not moved |
