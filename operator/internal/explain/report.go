@@ -530,3 +530,19 @@ func identityDetail(s telemetry.Sample) string {
 	}
 	return strings.Join(parts, "; ")
 }
+
+// WithFailedFetches marks a decision without candidates as
+// TelemetryUnavailable when the telemetry fetch failed for failed of
+// nodes Nodes. The engine sees no candidates both when fetches failed
+// and in a cluster without GPU telemetry; only the snapshot knows the
+// difference. Any other report is returned unchanged.
+func WithFailedFetches(r Report, failed, nodes int) Report {
+	if r.Found || r.Candidates > 0 || failed == 0 {
+		return r
+	}
+	r.NoSelectionCause = CauseTelemetryUnavailable
+	r.Summary = fmt.Sprintf(
+		"No eligible GPU: there are no candidates; the telemetry fetch failed for %d of %d Nodes.",
+		failed, nodes)
+	return r
+}

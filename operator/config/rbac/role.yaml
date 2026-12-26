@@ -34,7 +34,19 @@ rules:
   - gpu.hymio.dev
   resources:
   - gpuhealthpolicies/status
+  - gpuplacementrequests/status
   verbs:
   - get
   - patch
   - update
+- apiGroups:
+  - gpu.hymio.dev
+  resources:
+  - gpuplacementrequests
+  verbs:
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch

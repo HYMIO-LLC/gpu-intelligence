@@ -295,18 +295,9 @@ func gatherMetrics(reg prometheus.Gatherer) ([]metricSeries, error) {
 }
 
 // withSnapshotCause tells "every telemetry fetch failed" apart from a
-// cluster without GPU telemetry. The engine sees no candidates in both
-// cases; only the snapshot knows that a fetch failed.
+// cluster without GPU telemetry; see explain.WithFailedFetches.
 func withSnapshotCause(r explain.Report, snap snapshot.Snapshot) explain.Report {
-	failed := snap.StateCounts()[snapshot.NodeTelemetryFailed]
-	if r.Found || r.Candidates > 0 || failed == 0 {
-		return r
-	}
-	r.NoSelectionCause = explain.CauseTelemetryUnavailable
-	r.Summary = fmt.Sprintf(
-		"No eligible GPU: there are no candidates; the telemetry fetch failed for %d of %d Nodes.",
-		failed, len(snap.Nodes))
-	return r
+	return explain.WithFailedFetches(r, snap.StateCounts()[snapshot.NodeTelemetryFailed], len(snap.Nodes))
 }
 
 // parseFlags returns the options, or the exit code and false when the

@@ -385,3 +385,19 @@ func TestLogValuesWithoutPlacementOmitsCurrentKept(t *testing.T) {
 		t.Fatal("currentKept logged without a current placement")
 	}
 }
+
+func TestWithFailedFetches(t *testing.T) {
+	none := explainOrFail(t, nil, testRequest())
+	got := WithFailedFetches(none, 2, 3)
+	if got.NoSelectionCause != CauseTelemetryUnavailable ||
+		got.Summary != "No eligible GPU: there are no candidates; the telemetry fetch failed for 2 of 3 Nodes." {
+		t.Fatalf("WithFailedFetches() = %q, %q", got.NoSelectionCause, got.Summary)
+	}
+	if got := WithFailedFetches(none, 0, 3); got.NoSelectionCause != CauseNoCandidates {
+		t.Fatalf("no failed fetch: cause = %q, want NoCandidates", got.NoSelectionCause)
+	}
+	selected := explainOrFail(t, []scheduling.Candidate{testCandidate(testNodeA, testGPU0, 40, 20)}, testRequest())
+	if got := WithFailedFetches(selected, 1, 2); got.Summary != selected.Summary || got.NoSelectionCause != "" {
+		t.Fatalf("a selection was changed: %+v", got)
+	}
+}

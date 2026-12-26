@@ -19,7 +19,9 @@ package main
 import (
 	"crypto/tls"
 	"flag"
+	"fmt"
 	"os"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -38,6 +40,7 @@ import (
 
 	gpuv1alpha1 "github.com/HYMIO-LLC/gpu-intelligence/operator/api/v1alpha1"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/controller"
+	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/explain"
 	"github.com/HYMIO-LLC/gpu-intelligence/operator/internal/telemetry"
 	// +kubebuilder:scaffold:imports
 )
@@ -64,6 +67,7 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
+	var placementWindow, claimTTL time.Duration
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -84,6 +88,10 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
+	flag.DurationVar(&placementWindow, "placement-telemetry-window", controller.DefaultPlacementTelemetryWindow,
+		"Smoothing window of the GPU telemetry used for GPUPlacementRequest decisions.")
+	flag.DurationVar(&claimTTL, "claim-ttl", controller.DefaultClaimTTL,
+		"How long the GPU memory claimed by a GPUPlacementRequest decision holds.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -193,6 +201,10 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "gpuhealthpolicy")
 		os.Exit(1)
 	}
+	if err := setupPlacementController(mgr, placementWindow, claimTTL); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "gpuplacementrequest")
+		os.Exit(1)
+	}
 	// +kubebuilder:scaffold:builder
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
@@ -219,4 +231,32 @@ func buildTelemetryClient() telemetry.Client {
 		return nil
 	}
 	return telemetry.NewPrometheusClient(endpoint)
+}
+
+// setupPlacementController registers the GPUPlacementRequest
+// controller when PROMETHEUS_URL is set. Without telemetry every
+// request would be decided NoEligibleGPU for good, so requests are
+// left undecided instead.
+func setupPlacementController(mgr ctrl.Manager, window, claimTTL time.Duration) error {
+	endpoint := os.Getenv("PROMETHEUS_URL")
+	if endpoint == "" {
+		setupLog.Info("GPUPlacementRequest decisions are disabled: PROMETHEUS_URL is not set")
+		return nil
+	}
+	if window < 0 || window%time.Millisecond != 0 {
+		return fmt.Errorf("--placement-telemetry-window must be a non-negative whole number of milliseconds, got %v", window)
+	}
+	if claimTTL <= 0 {
+		return fmt.Errorf("--claim-ttl must be positive, got %v", claimTTL)
+	}
+	client := telemetry.NewPrometheusClient(endpoint)
+	client.Window = window
+	return (&controller.GPUPlacementRequestReconciler{
+		Client:          mgr.GetClient(),
+		APIReader:       mgr.GetAPIReader(),
+		Telemetry:       client,
+		TelemetryWindow: window,
+		Metrics:         explain.NewSchedulingMetrics(metrics.Registry),
+		ClaimTTL:        claimTTL,
+	}).SetupWithManager(mgr)
 }
