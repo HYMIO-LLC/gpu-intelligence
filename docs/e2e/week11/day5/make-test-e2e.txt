@@ -1,0 +1,14 @@
+Random Seed: 1798250274
+[BeforeSuite] 
+  STEP: checking if CertManager is already installed @ 12/25/26 17:58:49.511
+  STEP: installing CertManager @ 12/25/26 17:58:49.677
+[BeforeSuite] PASSED [70.412 seconds]
+Manager Manager should run successfully
+Manager Manager should ensure the metrics endpoint is serving metrics
+[AfterSuite] 
+  STEP: uninstalling CertManager @ 12/25/26 17:59:32.961
+[AfterSuite] PASSED [12.732 seconds]
+Ran 2 of 2 Specs in 110.769 seconds
+SUCCESS! -- 2 Passed | 0 Failed | 0 Pending | 0 Skipped
+--- PASS: TestE2E (110.77s)
+PASS

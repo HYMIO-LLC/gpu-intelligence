@@ -1,0 +1,18 @@
+# P6 taint hymio-week11-worker (idle, best GPU) with nvidia.com/gpu=reserved:NoSchedule
+node/hymio-week11-worker tainted
+NAME                   DECIDED    NODE                   GPU                             SCORE    AGE
+p6-equal               Selected   hymio-week11-worker    GPU-MOCK-hymio-week11-worker    96.500   3s
+p6-equal-wrong-value   Selected   hymio-week11-worker2   GPU-MOCK-hymio-week11-worker2   42.000   3s
+p6-exists              Selected   hymio-week11-worker    GPU-MOCK-hymio-week11-worker    96.500   3s
+p6-no-toleration       Selected   hymio-week11-worker2   GPU-MOCK-hymio-week11-worker2   42.000   3s
+p6-no-toleration: {"Included":2,"Untolerated":2}
+p6-exists: {"Included":3,"Untolerated":1}
+p6-equal-wrong-value: {"Included":2,"Untolerated":2}
+p6-equal: {"Included":3,"Untolerated":1}
+
+# P6 scheduling-decision command, same taint
+$ scheduling-decision (no -toleration)
+{"time":"2026-12-25T17:55:53.637953-08:00","level":"INFO","msg":"GPU scheduling decision","evaluatedAt":"2026-12-26T01:55:53Z","found":true,"candidates":2,"eligible":1,"rejected":1,"reasons":{"InsufficientMemory":1},"scoreTolerance":0,"tieBreakKeySet":false,"memoryRequestMiB":4096,"selectedNode":"hymio-week11-worker2","selectedGPU":"GPU-MOCK-hymio-week11-worker2","score":42,"telemetryWindow":"1m0s","nodes":4,"nodeStates":{"Included":2,"Untolerated":2}}
+$ scheduling-decision -toleration nvidia.com/gpu:NoSchedule
+{"time":"2026-12-25T17:55:53.681052-08:00","level":"INFO","msg":"GPU scheduling decision","evaluatedAt":"2026-12-26T01:55:53Z","found":true,"candidates":3,"eligible":2,"rejected":1,"reasons":{"InsufficientMemory":1},"scoreTolerance":0,"tieBreakKeySet":false,"memoryRequestMiB":4096,"selectedNode":"hymio-week11-worker","selectedGPU":"GPU-MOCK-hymio-week11-worker","score":96.5,"runnerUpNode":"hymio-week11-worker2","runnerUpGPU":"GPU-MOCK-hymio-week11-worker2","margin":54.5,"topGroup":1,"telemetryWindow":"1m0s","nodes":4,"nodeStates":{"Included":3,"Untolerated":1}}
+node/hymio-week11-worker untainted

@@ -1,0 +1,21 @@
+Telemetry: 1m0s window
+
+Nodes (4):
+  NODE                        STATE        GPUS  MESSAGE
+  hymio-week11-control-plane  Untolerated  0     taint node-role.kubernetes.io/control-plane:NoSchedule is not tolerated
+  hymio-week11-worker         Included     1
+  hymio-week11-worker2        Included     1
+  hymio-week11-worker3        Included     1
+
+Evaluated: 2026-12-26T01:34:39Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+Selected hymio-week11-worker/GPU-MOCK-hymio-week11-worker with score 96.500; 3 of 3 candidates eligible, 0 rejected. It leads hymio-week11-worker3/GPU-MOCK-hymio-week11-worker3 (86.000) by 10.500.
+
+Eligible (3):
+  RANK  NODE                  GPU                            SCORE   TEMP °C  UTIL %  NOTE
+  1     hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500  38       5       selected
+  2     hymio-week11-worker3  GPU-MOCK-hymio-week11-worker3  86.000  45       20
+  3     hymio-week11-worker2  GPU-MOCK-hymio-week11-worker2  42.000  66       70
+
+Rejected (0):

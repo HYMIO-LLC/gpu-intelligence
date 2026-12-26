@@ -1,0 +1,12 @@
+# P7 Prometheus scaled to 0
+deployment.apps/hymio-prometheus scaled
+deployment "hymio-prometheus" successfully rolled out
+NAME                 DECIDED         NODE   GPU   SCORE   AGE
+p7-prometheus-down   NoEligibleGPU                        4s
+NoEligibleGPU: No eligible GPU: there are no candidates; the telemetry fetch failed for 3 of 4 Nodes.
+nodeStates={"TelemetryFailed":3,"Untolerated":1}
+claim=
+manager log:
+2026-12-25T17:56:03-08:00	INFO	GPU scheduling decision	{"controller": "gpuplacementrequest", "controllerGroup": "gpu.hymio.dev", "controllerKind": "GPUPlacementRequest", "GPUPlacementRequest": {"name":"p7-prometheus-down","namespace":"default"}, "namespace": "default", "name": "p7-prometheus-down", "reconcileID": "d7b7cf82-960c-4a6d-9b8e-e00dbeb5d54b", "evaluatedAt": "2026-12-26T01:56:03Z", "found": false, "candidates": 0, "eligible": 0, "rejected": 0, "reasons": {}, "scoreTolerance": 0, "tieBreakKeySet": true, "memoryRequestMiB": 4096, "noSelectionCause": "TelemetryUnavailable", "name": "p7-p
+deployment.apps/hymio-prometheus scaled
+deployment "hymio-prometheus" successfully rolled out

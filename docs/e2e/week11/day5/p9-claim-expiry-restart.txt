@@ -1,0 +1,13 @@
+# P9 manager running with --claim-ttl=45s
+01:56:40 create p9-a (20000 MiB; only the idle GPU, 23040 free, fits)
+Selected claim={"expiresAt":"2026-12-26T01:57:25Z","gpuUUID":"GPU-MOCK-hymio-week11-worker","memoryMiB":20000,"nodeName":"hymio-week11-worker"}
+01:56:58 manager stopped and restarted (new process, empty cache)
+01:56:58 create p9-b (20000 MiB) while p9-a's claim is active
+NoEligibleGPU: No eligible GPU: all 3 candidates rejected (InsufficientMemory 3).
+01:57:27 p9-a's claim expired (expiresAt 2026-12-26T01:57:25Z); p9-a still exists: gpuplacementrequest.gpu.hymio.dev/p9-a
+01:57:27 create p9-c (20000 MiB)
+Selected: Selected hymio-week11-worker/GPU-MOCK-hymio-week11-worker with score 96.500; 1 of 3 candidates eligible, 2 rejected. It was the only eligible GPU.
+NAME   DECIDED         NODE                  GPU                            SCORE    AGE
+p9-a   Selected        hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   50s
+p9-b   NoEligibleGPU                                                                 32s
+p9-c   Selected        hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   3s

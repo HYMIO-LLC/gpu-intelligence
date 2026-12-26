@@ -1,0 +1,74 @@
+# P1 sample request (8192 MiB)
+01:54:41
+gpuplacementrequest.gpu.hymio.dev/gpuplacementrequest-sample created
+NAME                         DECIDED    NODE                  GPU                            SCORE    AGE
+gpuplacementrequest-sample   Selected   hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   3s
+{
+    "claim": {
+        "expiresAt": "2026-12-26T02:04:41Z",
+        "gpuUUID": "GPU-MOCK-hymio-week11-worker",
+        "memoryMiB": 8192,
+        "nodeName": "hymio-week11-worker"
+    },
+    "conditions": [
+        {
+            "lastTransitionTime": "2026-12-26T01:54:41Z",
+            "message": "Selected hymio-week11-worker/GPU-MOCK-hymio-week11-worker with score 96.500; 2 of 3 candidates eligible, 1 rejected. It leads hymio-week11-worker2/GPU-MOCK-hymio-week11-worker2 (42.000) by 54.500.",
+            "observedGeneration": 1,
+            "reason": "Selected",
+            "status": "True",
+            "type": "Decided"
+        }
+    ],
+    "decidedAt": "2026-12-26T01:54:41Z",
+    "nodeStates": {
+        "Included": 3,
+        "Untolerated": 1
+    },
+    "observedGeneration": 1,
+    "reasons": {
+        "InsufficientMemory": 1
+    },
+    "score": "96.500",
+    "selectedGPU": "GPU-MOCK-hymio-week11-worker",
+    "selectedNode": "hymio-week11-worker",
+    "summary": "Selected hymio-week11-worker/GPU-MOCK-hymio-week11-worker with score 96.500; 2 of 3 candidates eligible, 1 rejected. It leads hymio-week11-worker2/GPU-MOCK-hymio-week11-worker2 (42.000) by 54.500."
+}
+
+# P2 second request (12000 MiB): idle GPU has 23040 - 8192 = 14848 MiB left
+NAME                         DECIDED    NODE                  GPU                            SCORE    AGE
+gpuplacementrequest-sample   Selected   hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   6s
+p2-12000                     Selected   hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   3s
+{"expiresAt":"2026-12-26T02:04:44Z","gpuUUID":"GPU-MOCK-hymio-week11-worker","memoryMiB":12000,"nodeName":"hymio-week11-worker"}
+Selected hymio-week11-worker/GPU-MOCK-hymio-week11-worker with score 96.500; 1 of 3 candidates eligible, 2 rejected. It was the only eligible GPU.
+
+# P3 third request (12000 MiB): idle 2848 left, busy 11776, small 3584
+NAME                         DECIDED         NODE                  GPU                            SCORE    AGE
+gpuplacementrequest-sample   Selected        hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   9s
+p2-12000                     Selected        hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   6s
+p3-12000                     NoEligibleGPU                                                                 3s
+No eligible GPU: all 3 candidates rejected (InsufficientMemory 3).
+{"InsufficientMemory":3}
+{"Included":3,"Untolerated":1}
+
+# P4 delete the sample (frees 8192), then a fourth 12000 MiB request
+gpuplacementrequest.gpu.hymio.dev "gpuplacementrequest-sample" deleted from default namespace
+NAME       DECIDED         NODE                  GPU                            SCORE    AGE
+p2-12000   Selected        hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   10s
+p3-12000   NoEligibleGPU                                                                 7s
+p4-12000   NoEligibleGPU                                                                 4s
+
+No eligible GPU: all 3 candidates rejected (InsufficientMemory 3).
+
+# p3 stays decided (decide once)
+NoEligibleGPU 2026-12-26T01:54:47Z
+
+# P4 note: after deleting the sample the idle GPU has 23040 - 12000 (p2) = 11040 MiB, so p4-12000 is correctly NoEligibleGPU.
+# P4b 10000 MiB request: fits only because the sample's 8192 MiB claim was released (before: 2848 MiB left)
+NAME        DECIDED         NODE                  GPU                            SCORE    AGE
+p2-12000    Selected        hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   20s
+p3-12000    NoEligibleGPU                                                                 17s
+p4-12000    NoEligibleGPU                                                                 14s
+p4b-10000   Selected        hymio-week11-worker   GPU-MOCK-hymio-week11-worker   96.500   3s
+{"expiresAt":"2026-12-26T02:05:01Z","gpuUUID":"GPU-MOCK-hymio-week11-worker","memoryMiB":10000,"nodeName":"hymio-week11-worker"}
+Selected hymio-week11-worker/GPU-MOCK-hymio-week11-worker with score 96.500; 2 of 3 candidates eligible, 1 rejected. It leads hymio-week11-worker2/GPU-MOCK-hymio-week11-worker2 (42.000) by 54.500.

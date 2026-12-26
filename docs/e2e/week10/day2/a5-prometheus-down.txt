@@ -1,0 +1,19 @@
+Telemetry: 1m0s window
+
+Nodes (4):
+  NODE                        STATE            GPUS  MESSAGE
+  hymio-week11-control-plane  Untolerated      0     taint node-role.kubernetes.io/control-plane:NoSchedule is not tolerated
+  hymio-week11-worker         TelemetryFailed  0     telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: Prometheus request failed: Get "http://127.0.0.1:19090/api/v1/query?query=avg+by+%28node%2C+UUID%29+%28avg_over_time%28DCGM_FI_DEV_GPU_TEMP%5B60000ms%5D%29%29": EOF
+  hymio-week11-worker2        TelemetryFailed  0     telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: Prometheus request failed: Get "http://127.0.0.1:19090/api/v1/query?query=avg+by+%28node%2C+UUID%29+%28avg_over_time%28DCGM_FI_DEV_GPU_TEMP%5B60000ms%5D%29%29": dial tcp 127.0.0.1:19090: connect: connection refused
+  hymio-week11-worker3        TelemetryFailed  0     telemetry fetch failed: DCGM_FI_DEV_GPU_TEMP: Prometheus request failed: Get "http://127.0.0.1:19090/api/v1/query?query=avg+by+%28node%2C+UUID%29+%28avg_over_time%28DCGM_FI_DEV_GPU_TEMP%5B60000ms%5D%29%29": dial tcp 127.0.0.1:19090: connect: connection refused
+
+Evaluated: 2026-12-26T01:40:41Z
+Request:   max 80 °C, max 90 %, max age 2m0s
+
+No eligible GPU: there are no candidates; the telemetry fetch failed for 3 of 4 Nodes.
+No-selection cause: TelemetryUnavailable
+
+Eligible (0):
+
+Rejected (0):
+exit 1

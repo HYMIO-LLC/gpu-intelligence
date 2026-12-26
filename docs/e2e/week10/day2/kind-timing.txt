@@ -1,0 +1,5 @@
+Wall time of one scheduling-decision run (process start, kubeconfig, Node list, 3 GPU Nodes fetched, decision),
+30 runs per window, interleaved, through kubectl port-forward to Prometheus; Apple M4, Docker Desktop 10 CPU / 8 GiB
+window   median ms   p90 ms   min ms   max ms
+0             25.0     31.2     22.0     41.9
+1m            35.5     40.3     30.5     43.1

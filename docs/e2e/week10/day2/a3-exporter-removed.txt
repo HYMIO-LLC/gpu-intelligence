@@ -1,0 +1,8 @@
+exporter DaemonSet mock-dcgm-exporter-idle deleted at 01:36:38
++0s window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
++4s window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
++9s window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
++13s window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
++17s window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
++21s window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
++25s window=1m: hymio-week11-worker3 {'Included': 2, 'NoGPUTelemetry': 1, 'Untolerated': 1}

@@ -1,0 +1,25 @@
+01:34:47 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:34:51 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:34:55 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:34:59 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker3 {'Included': 2, 'TelemetryFailed': 1, 'Untolerated': 1}
+01:35:04 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker3 {'Included': 2, 'TelemetryFailed': 1, 'Untolerated': 1}
+01:35:08 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker3 {'Included': 2, 'TelemetryFailed': 1, 'Untolerated': 1}
+01:35:12 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:16 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:20 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:24 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:28 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:33 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:37 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:41 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:45 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:49 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:53 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:35:57 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:36:02 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:36:06 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:36:10 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:36:14 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:36:18 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:36:22 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}
+01:36:26 window=1m: hymio-week11-worker {'Included': 3, 'Untolerated': 1} | window=0: hymio-week11-worker {'Included': 3, 'Untolerated': 1}

@@ -1,0 +1,3 @@
+# P5 ttlSecondsAfterDecided: 30
+decidedAt=2026-12-26T01:55:11Z reason=Selected
+gone at 01:55:42

@@ -1,0 +1,37 @@
+idle exporter: spike 90 °C on every 8th scrape (15 s scrape, about every 2 min), otherwise 38 °C
+01:37:25 selected hymio-week11-worker3 | worker: absent
+01:37:31 selected hymio-week11-worker3 | worker: absent
+01:37:36 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:37:41 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:37:46 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:37:51 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:37:56 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:01 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:06 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:11 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:16 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:22 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:27 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:32 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:37 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:42 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:47 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:52 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:38:57 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:39:02 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:39:08 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:39:13 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:39:18 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:23 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:28 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:33 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:38 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:43 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:48 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:54 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:39:59 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:40:04 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:40:09 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:40:14 selected hymio-week11-worker3 | worker: TemperatureExceeded peak temperature 90 °C exceeds limit 80 °C (average 51 °C)
+01:40:19 selected hymio-week11-worker | worker: eligible avg 38 peak 38
+01:40:24 selected hymio-week11-worker | worker: eligible avg 38 peak 38
