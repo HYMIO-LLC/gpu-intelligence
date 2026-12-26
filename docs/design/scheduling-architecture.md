@@ -1,11 +1,11 @@
 # GPU Scheduling Subsystem — Architecture
 
-Status as of 12/24 (Week 11 Day 3). Describes what is implemented
+Status as of 12/25 (Week 11 Day 5). Describes what is implemented
 (v0.2 with claimed memory, the Week 9 identity rule, the Node snapshot
 adapter with tolerations, the read-only decision command, telemetry
 smoothing and the `explain` package), and where later weeks plug in.
-The `GPUPlacementRequest` API exists; its controller follows in Week
-11 Day 4.
+The `GPUPlacementRequest` controller decides requests on the leader
+(Week 11 Day 4; validated in kind on Day 5).
 
 Related documents:
 
@@ -24,8 +24,10 @@ Related documents:
 ## Purpose
 
 Recommend one GPU, and its Node, for a single-GPU workload, from
-GPU telemetry. The subsystem only recommends. It never binds Pods,
-reserves GPUs or modifies Kubernetes objects.
+GPU telemetry. The subsystem only recommends. It never binds or
+creates Pods and never writes Nodes. Since Week 11 it writes the
+status of `GPUPlacementRequest` objects (the decision and the memory
+it claims) and deletes decided requests after their TTL.
 
 ## Layers
 
@@ -156,6 +158,8 @@ implementations are still checked.
 | Bias and stability | `analysis_test.go` | Fairness and flapping with and without key, tolerance sweep; numbers pinned in a golden file |
 | CLI | `cmd/scheduling-sim` | Exit codes and output formats |
 | Decision command | `cmd/scheduling-decision` | Exit codes, outputs, request checked before any call, only `GET /api/v1/nodes` through a real kubeconfig |
+| Claims | `claims/*_test.go` | Expiry, sums per GPU, invalid claims fail closed per GPU |
+| Controller (envtest) | `controller/gpuplacementrequest_*_test.go` | CRD validation; decide once, claims subtracted and released, TTL deletion, tolerations, invalid requests, telemetry outage, 20 concurrent reconciles never over-claim |
 | Snapshot | `snapshot/*_test.go` | Node rules, fail-closed fetches, order independence, clock read after fetches; real Prometheus client against a test server through to `Select` |
 
 ## Roadmap Integration
@@ -171,19 +175,20 @@ implementations are still checked.
 | 9 | Read-only decision demo in kind, no Pod binding (done, Day 4; `docs/e2e/week9/day4`) | e2e docs, mock exporter |
 | 9 | Smoothing: 1 m window for temperature and utilization, peak temperature for the limit, conservative memory, scrape-time `ObservedAt`, opt-in per client (proposed Day 5, approved 12/12, see `week9/node-snapshot.md`) | design |
 | 10 | Smoothing and query change: opt-in `PrometheusClient.Window`, peak temperature limit in Filter, `-telemetry-window` (default 1m), `TelemetryUnavailable` when fetches failed (done, Day 1; see `week10/decision-api.md`) | `telemetry`, `scheduling`, `simulation`, `cmd/scheduling-decision` |
-| 10 | Benchmarks (Day 2); decision API design (Day 3, approved 12/24); current placement, `PlacementSpec` with required memory and fallback tie-break key, ranking from the engine (Day 4); `hymio_gpu_scheduling_*` metrics in the decision command (Day 5); kind validation carried over | `scheduling`, `simulation`, `cmd/scheduling-decision` |
-| 11 | `GPUPlacementRequest` CRD and leader-only controller, claims in the request status (ledger rebuilt per decision), tolerations in the snapshot, engine v0.3 `ClaimedMiB`, explanation moved to `internal/explain` (planned and designed Days 1–2, approved 12/24; `explain` split, engine v0.3, tolerations and API types done Day 3; see `week11/placement-requests.md`) | `api`, `controller`, `scheduling`, `snapshot`, `explain`, `claims` |
+| 10 | Benchmarks (Day 2); decision API design (Day 3, approved 12/24); current placement, `PlacementSpec` with required memory and fallback tie-break key, ranking from the engine (Day 4); `hymio_gpu_scheduling_*` metrics in the decision command (Day 5); kind validation done in Week 11 Day 5 | `scheduling`, `simulation`, `cmd/scheduling-decision` |
+| 11 | `GPUPlacementRequest` CRD and leader-only controller, claims in the request status (ledger rebuilt per decision), tolerations in the snapshot, engine v0.3 `ClaimedMiB`, explanation moved to `internal/explain` (planned and designed Days 1–2, approved 12/24; `explain` split, engine v0.3, tolerations and API types done Day 3; controller, `internal/claims`, manager wiring done Day 4; kind validation and `make test-e2e` done Day 5 (`docs/e2e/week11/day5`); see `week11/placement-requests.md`) | `api`, `controller`, `scheduling`, `snapshot`, `explain`, `claims` |
 | 12 | Fault injection and degraded modes | tests, docs |
 
 ## Known Gaps
 
 | Gap | Owner |
 |---|---|
-| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Decision command smooths over 1 m by default (Week 10 Day 1; simulated 3.1–6.2 %); with current placement and tolerance 2, 1.6–2.2 % (Week 10 Day 4); not yet measured in kind |
+| Busy clusters flap after one scrape (11.6 %, v0.1 8.4 %); tolerance does not fix it | Decision command smooths over 1 m by default (Week 10 Day 1; simulated 3.1–6.2 %); with current placement and tolerance 2, 1.6–2.2 % (Week 10 Day 4). kind, three equal noisy GPUs, per decision: 38.1 % → 17.5 % with the window → 3.2 % with tolerance, key and current placement (Week 11 Day 5) |
 | A smoothed snapshot costs 11 Prometheus queries per GPU Node (5 without a window), fetched one Node at a time | Not needed at demo size; revisit with Week 10 benchmarks (one query per metric for all Nodes) |
-| Smoothed queries are tested against a test server only (rollout merge, scrape-time stamps, removed exporter) | kind validation, carried to Week 11 (Docker down) |
 | The GPUHealthPolicy controller keeps instant queries: an exporter rollout still fails its Node fetch, and its readings carry the query time | By design (Week 9 Day 5 decision 5); revisit if the controller needs it |
-| No reservation: free memory is a snapshot, so a second decision before the next scrape can pick memory already promised | Designed Week 8 Day 5 (claims, leader-serialized ledger); claims in the `GPUPlacementRequest` status, Week 11 |
+| A claim keeps counting after the workload's memory shows in telemetry, until it expires or its request is deleted (double counting, the safe error) | Accepted (Week 8 Day 5); release on Pod deletion needs a Pod watch |
+| The placement controller is not part of `make test-e2e` (no `PROMETHEUS_URL` in the default deployment); leader election not exercised in kind | Manual kind record (Week 11 Day 5); e2e spec in Week 12 |
+| A telemetry outage and "no GPU fits" share the condition reason `NoEligibleGPU`; the cause is only in the summary, log and metric | Week 12: status cause field or distinct reason |
 | The real dcgm-exporter has no `node` label; the relabel rule from Pod discovery works in kind (Day 4) | Confirm on a real GPU Node |
 | Temperature plausibility range (−273.15 °C accepted) | Telemetry contract review |
 | System diagrams in `docs/architecture` predate this subsystem | Update needs a LaTeX toolchain (not installed locally) |

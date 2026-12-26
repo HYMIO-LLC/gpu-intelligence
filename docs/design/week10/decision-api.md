@@ -2,7 +2,7 @@
 
 ## Schedule
 
-Status: Day 1 done one day late (planned 12/14, committed 12/15); Days 2–5 **approved 12/15**. Days 4–5 done 12/23 (one week late); the Day 2 kind run is still open (Docker Desktop not running, see the Week 10 review). Dates follow the calendar week, as in Week 9 (Monday to Thursday, then Saturday).
+Status: Day 1 done one day late (planned 12/14, committed 12/15); Days 2–5 **approved 12/15**. Days 4–5 done 12/23 (one week late); the Day 2 kind run was done 12/25 in Week 11 Day 5 (`docs/e2e/week10/day2/smoothing-validation.md`). Dates follow the calendar week, as in Week 9 (Monday to Thursday, then Saturday).
 
 | Day | Date | Work | Commit type |
 |---|---|---|---|
@@ -189,6 +189,11 @@ not run: Docker Desktop could not start because the host disk was full
 (`no space left on device` writing its VM log). The disk is cleaned up
 next week; the kind scenarios move there unchanged and are recorded in
 `docs/e2e/week10/day2/` when run.
+
+Update 12/25: the kind validation ran in Week 11 Day 5. All seven
+checks pass (`docs/e2e/week10/day2/smoothing-validation.md`). The
+median decision with 3 GPU Nodes takes 25.0 ms with window `0` and
+35.5 ms with `1m`. The fetch-cost decision below stands.
 
 ### Mock Exporter
 

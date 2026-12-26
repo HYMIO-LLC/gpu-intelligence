@@ -2,8 +2,10 @@
 
 ## Schedule
 
-Status: Days 1–3 done 12/24 (planned 12/21–12/23; Week 10 Days 4–5
-ran until 12/23). Days 3–5 and the Day 2 decisions **approved
+Status: Days 1–3 done 12/24, Day 4 done 12/25 (planned 12/21–12/24;
+Week 10 Days 4–5 ran until 12/23). Day 5 done 12/25: review,
+regression, kind validation and `make test-e2e` (see the Week 11
+review). Days 3–5 and the Day 2 decisions **approved
 12/24**; the schedule is kept and the late start is caught up within
 the week. Dates follow the calendar week, as in
 Week 10 (Monday to Thursday, then Saturday).
@@ -13,8 +15,8 @@ Week 10 (Monday to Thursday, then Saturday).
 | 1 | 12/21 | Week 11 plan: Week 10 Day 3 decisions recorded (approved 12/24), scope, carried-over work, schedule (done 12/24) | `docs` |
 | 2 | 12/22 | Design: `GPUPlacementRequest` API, controller, claims ledger, tolerations in the snapshot, explanation package, test plan (done 12/24) | `docs` |
 | 3 | 12/23 | Explanation package split; engine v0.3 (`ClaimedMiB`, `InvalidClaim`); tolerations in the snapshot and the decision command; `GPUPlacementRequest` types and generated manifests (done 12/24) | `feat` |
-| 4 | 12/24 | `GPUPlacementRequest` controller on the leader: decide once, claim in status, TTL cleanup, metrics on the manager; envtest | `feat` |
-| 5 | 12/26 | kind validation (Week 10 Day 2 scenarios plus placement requests), `make test-e2e`; Week 11 review and regression | `test`, `docs` |
+| 4 | 12/24 | `GPUPlacementRequest` controller on the leader: decide once, claim in status, TTL cleanup, metrics on the manager; envtest (done 12/25) | `feat` |
+| 5 | 12/26 | kind validation (Week 10 Day 2 scenarios plus placement requests), `make test-e2e`; Week 11 review and regression (done 12/25) | `test`, `docs` |
 
 ## Day 1 — Plan
 
@@ -378,3 +380,135 @@ markers land on Day 4.
 | `go run ./cmd/scheduling-sim` on 19 fixtures | 19 PASS |
 | `make lint` | Fails on pre-existing issues only |
 | Full lint list, no per-linter cap | 92, unchanged; none in Day 3 code |
+
+## Day 4 — Controller and Claims
+
+Status: **done 12/25** (planned 12/24). Implements the Day 2
+controller and ledger design; no decision changed.
+
+### `internal/claims`
+
+| Item | Rule |
+|---|---|
+| `Claim{NodeName, GPUUUID, MemoryMiB, ExpiresAt}` | One decided request's claim, read from its status |
+| `Claim.Active(now)` | `now < ExpiresAt` |
+| `Apply(candidates, claims, now)` | Copy of the candidates with `ClaimedMiB` = sum of active claims on the same Node and GPU UUID; claims for GPUs that are not candidates have no effect |
+| Invalid claim | Zero or negative memory, empty Node or GPU, zero expiry: `ClaimedMiB` of that GPU becomes NaN (`InvalidClaim` in the engine), even when expired; other GPUs are unaffected |
+
+### Controller
+
+`internal/controller/gpuplacementrequest_controller.go` and
+`gpuplacementrequest_status.go`:
+
+| Step | Behaviour |
+|---|---|
+| Watch | `GPUPlacementRequest` with `GenerationChangedPredicate` (status writes do not trigger), `MaxConcurrentReconciles: 1`, leader only (controller-runtime default) |
+| Decided request | `RequeueAfter` until `decidedAt + ttlSecondsAfterDecided`, then delete with a UID precondition |
+| Request | `PlacementSpec.Request(uid)`; `Lt`/`Gt` tolerations and `maxTelemetryAge ≤ window` are `InvalidRequest` (status written without a snapshot, `decidedAt` = now) |
+| Decision, under a mutex | Node list (cache), snapshot with the request's tolerations, request list through the API reader, `claims.Apply` at `TakenAt` excluding this request, `explain.Explain`, `explain.WithFailedFetches` |
+| Stale cache | If the uncached list shows this request decided or gone, nothing is written (`errAlreadyDecided`, requeue 1 s) |
+| Status write | `RetryOnConflict`, fresh read through the API reader, optimistic-lock merge patch; stops if the fresh copy is decided |
+| After writing | Metrics (`decision_duration_seconds` from the Node list to the write), decision log line with `name` and `namespace`, `RequeueAfter` = remaining TTL (at least 1 s) |
+| Errors | Node list, snapshot, ledger list or status write: returned, nothing claimed. Telemetry failures: `NoEligibleGPU` with `TelemetryUnavailable` and the failed Node count |
+
+`explain.WithFailedFetches` replaces the decision command's own
+`TelemetryUnavailable` rule, so both report the same cause and summary.
+
+### Manager
+
+| Item | Change |
+|---|---|
+| `setupPlacementController` | Only with `PROMETHEUS_URL`; own `PrometheusClient` with `Window`; logs that decisions are disabled otherwise |
+| Flags | `--placement-telemetry-window` (default 1m, whole milliseconds), `--claim-ttl` (default 10m, positive) |
+| Metrics | `explain.NewSchedulingMetrics(metrics.Registry)`: the `hymio_gpu_scheduling_*` series are served on the manager's `/metrics` |
+| RBAC (`role.yaml`, generated) | `gpuplacementrequests` get, list, watch, update, patch, delete; `/status` get, update, patch; Nodes unchanged |
+
+### Tests
+
+| Test | Proves |
+|---|---|
+| `TestClaimActive`, `TestApply`, `TestApplyReplacesClaimedMiB` | Expiry boundary, sums per (Node, GPU), unknown GPU, invalid claims per GPU, input not modified |
+| `TestWithFailedFetches` | Cause and summary only for a decision without candidates and with failed fetches |
+| `GPUPlacementRequest Controller` (envtest, 11 specs, race detector) | Selection with claim and TTL requeue; decided once (no new write after telemetry changes); claims of earlier requests subtracted, released on deletion and at expiry; no claim for memory 0; current placement kept; untolerated Node skipped and tolerated Node selected; `InvalidRequest` for `Gt`, age not above the window and a padded placement; telemetry outage as `TelemetryUnavailable`; TTL deletion and a gone request; **20 concurrent reconciles on one 50000 MiB GPU: exactly 6 × 8000 MiB claimed**, one decision metric per request |
+
+envtest Nodes get `node.kubernetes.io/not-ready:NoSchedule` from the
+API server on creation and no Node controller removes it; the specs
+set the taints explicitly, otherwise every Node is `Untolerated`. In a
+real cluster the Node lifecycle controller removes it.
+
+## Week 11 Review (Day 5)
+
+Status: **done 12/25**. Docker Desktop was restarted (the backend
+stuck since 12/10 was stopped) and the kind run closes the Week 10
+Day 2 work carried over twice. Records:
+`docs/e2e/week10/day2/smoothing-validation.md` (Week 10 Day 2
+scenarios, where the Week 10 plan puts them) and
+`docs/e2e/week11/day5/placement-request-validation.md` (placement
+requests).
+
+Delivered:
+
+| Day | Commit | Content |
+|---|---|---|
+| 1–2 (12/24) | `5117190` | Plan and design; Week 10 Day 3 and Day 2 decisions approved |
+| 3 (12/24) | `ddf3bca`, `e96adf9` | `explain` split, engine v0.3 claims, tolerations, `GPUPlacementRequest` types |
+| 4 (12/25) | `d557f91` | `internal/claims`, controller, manager wiring, RBAC, envtest |
+| 5 (12/25) | `a0712a1`, `fe0c383`, this review | Review, regression, kind validation, `make test-e2e`; pre-existing lint issues fixed so that `make lint` passes |
+
+Regression (in `operator/`, 12/25):
+
+| Check | Result |
+|---|---|
+| `make test` | Pass (controller 85.9 %, claims 100 %, explain 93.3 %, scheduling 100 %, simulation 97.7 %, snapshot 100 %, telemetry 93.5 %, mock exporter 92.3 %, scheduling-sim 89.4 %, scheduling-decision 94.6 %) |
+| envtest `GPUPlacementRequest` specs with `-race` | 23 of 23 pass (12 validation, 11 controller) |
+| `go test -race` on `scheduling`, `explain`, `simulation`, `snapshot`, `claims`, `cmd/...` | Pass |
+| `go run ./cmd/scheduling-sim` on 19 fixtures | 19 PASS |
+| kind, Week 10 Day 2 checks (scenarios and decision timing) | 7 of 7 pass |
+| kind, placement requests (P1–P9) | 9 of 9 pass |
+| `make test-e2e` (kind) | Pass, 2 of 2 specs (111 s) |
+| `make lint` | **Pass, 0 issues** (was 92 pre-existing, see below) |
+
+kind results (cluster `hymio-week11`, Week 9 Day 4 profiles):
+
+| Scenario | Result |
+|---|---|
+| Window `1m` vs `0` | Same winner (worker, 96.500) |
+| Exporter rollout | `0`: worker `TelemetryFailed` for about 10 s and the winner moves; `1m`: stays `Included`, winner unchanged |
+| Exporter removed | GPU gone after 21–25 s (expected 20–40 s) |
+| 90 °C spike every 8th scrape | `TemperatureExceeded` with peak detail for about 61 s, average 51 °C |
+| Prometheus at 0 (command and controller) | `TelemetryUnavailable`, "failed for 3 of 4 Nodes"; command exits 1; request `NoEligibleGPU` without a claim |
+| Decision wall time, 3 GPU Nodes | Median 25.0 ms (window `0`) vs 35.5 ms (`1m`); the window costs about 10 ms |
+| Winner change rate, equal noisy GPUs | `0` 38.1 %, `1m` 17.5 %, `1m` + tolerance 2 + key + current placement 3.2 % (per decision, 63 changes possible) |
+| Sample request and claims | Claim 8192 MiB in status; later requests see 14848 and then 2848 MiB left; `NoEligibleGPU` / `InsufficientMemory` when nothing fits; memory back on delete |
+| TTL 30 s | Deleted 31 s after the decision |
+| Tolerations | Tainted worker `Untolerated` without a toleration or with a wrong `Equal` value; selected with `Exists` or the right `Equal`; command `-toleration` agrees |
+| `/metrics` | One `hymio_gpu_scheduling_decisions_total` increment per request (11); decision 0.02–0.25 s |
+| Claim TTL 45 s, manager restart | Claim still counted by the new process; released at `expiresAt` while the request remains |
+
+Lint cleanup. The 92 issues predate Week 11. Fixing them meets the
+CLAUDE.md rule that `make lint` passes before a commit:
+
+| Linter | Issues | Fix |
+|---|---|---|
+| goconst | 61, all in tests | Shared test values in `controller/gpuhealthpolicy_fixtures_test.go` and `telemetry/fixtures_test.go`; `vectorSample` / `writeVector` helpers in `prometheus_reliability_test.go`; the case names `healthy` / `overheated` became `temperature within limit` / `over limit` |
+| modernize | 15, tests | `any` instead of `interface{}`, `for range 2` |
+| errcheck | 7 | Ignored write errors made explicit (`_, _ =`) in tests and the mock exporter's `/healthz`; `resp.Body.Close` in `telemetry/prometheus.go` |
+| staticcheck | 8 | Four `ST1005` hits on error strings that start with the proper noun "Prometheus": kept as they are, with `//nolint:staticcheck` and that reason (open question 5 in CLAUDE.md is not decided here). The deprecated `Result.Requeue` in the GPUHealthPolicy controller became `RequeueAfter: 1s` when the policy changes during an evaluation; the spec update also enqueues a reconcile through the watch. Two embedded-field selectors were dropped |
+| prealloc | 1, test | Removed with the helper |
+
+The only behaviour change is the GPUHealthPolicy retry after a policy
+change: before, it was immediate with rate-limiter backoff; now it is a 1 s delay. The other changes are in tests or
+error handling. `make test` passes with unchanged coverage.
+
+Findings:
+
+| # | Finding | Action |
+|---|---|---|
+| 1 | A telemetry outage and "no GPU fits" share the condition reason `NoEligibleGPU`; the cause is only in the summary, the log and the metric label | Week 12: a status `cause` field or a distinct reason, so clients can retry outages without parsing text |
+| 2 | A claim counts against a GPU until it expires even after the workload's memory shows in telemetry (double counting, accepted in Week 8) | Keep; release on Pod deletion needs a Pod watch (not planned) |
+| 3 | The placement controller does not run in `make test-e2e` (the default deployment has no `PROMETHEUS_URL`); leader election was not exercised in kind | Week 12: e2e spec with Prometheus, or keep the manual record; envtest covers serialisation |
+| 4 | envtest Nodes carry the creation taint `node.kubernetes.io/not-ready`; tests must clear it | Recorded above; no product change |
+| 5 | The `ObservedAt` age from the Week 10 Day 2 quiet-cluster check is not in the decision log, so it was not checked | Add to the log values in Week 12 if still wanted |
+
+Carried over to Week 12: findings 1, 3 and 5; fault injection as
+planned.
