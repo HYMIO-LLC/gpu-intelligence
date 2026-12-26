@@ -32,7 +32,7 @@ var _ = Describe("GPUHealthPolicy Node Lifecycle", func() {
 		policy := &gpuv1alpha1.GPUHealthPolicy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "lifecycle-policy-",
-				Namespace:    "default",
+				Namespace:    testNamespace,
 			},
 			Spec: gpuv1alpha1.GPUHealthPolicySpec{
 				NodeSelector: metav1.LabelSelector{
@@ -41,7 +41,7 @@ var _ = Describe("GPUHealthPolicy Node Lifecycle", func() {
 					},
 				},
 				MaxTemperatureCelsius: 85,
-				Action:                "AlertOnly",
+				Action:                testAction,
 			},
 		}
 

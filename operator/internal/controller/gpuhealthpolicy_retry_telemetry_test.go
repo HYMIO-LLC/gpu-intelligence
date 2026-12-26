@@ -52,25 +52,25 @@ func newDay2TestClient(t *testing.T) (
 	policy := &gpuv1alpha1.GPUHealthPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "day2-reliability",
-			Namespace:  "default",
+			Namespace:  testNamespace,
 			Generation: 1,
 		},
 		Spec: gpuv1alpha1.GPUHealthPolicySpec{
 			NodeSelector: metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					"gpu-test": "enabled",
+					gpuTestName: enabledValue,
 				},
 			},
 			MaxTemperatureCelsius: 80,
-			Action:                "AlertOnly",
+			Action:                testAction,
 		},
 	}
 
 	node := &corev1.Node{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: "gpu-node-1",
+			Name: testNodeName,
 			Labels: map[string]string{
-				"gpu-test": "enabled",
+				gpuTestName: enabledValue,
 			},
 		},
 	}
@@ -83,7 +83,7 @@ func newDay2TestClient(t *testing.T) (
 
 	req := ctrl.Request{
 		NamespacedName: types.NamespacedName{
-			Namespace: "default",
+			Namespace: testNamespace,
 			Name:      "day2-reliability",
 		},
 	}
@@ -94,8 +94,8 @@ func newDay2TestClient(t *testing.T) (
 func newCountingTelemetryDay2(now time.Time) *countingTelemetryDay2 {
 	return &countingTelemetryDay2{
 		sample: telemetry.Sample{
-			NodeName: "gpu-node-1",
-			GPUUUID:  "GPU-001",
+			NodeName: testNodeName,
+			GPUUUID:  testGPUUUID,
 			TemperatureCelsius: &telemetry.Reading{
 				Value:      68,
 				ObservedAt: now,
@@ -199,20 +199,20 @@ func (w *specChangingWriterDay2) Patch(
 		key := client.ObjectKeyFromObject(obj)
 		current := &gpuv1alpha1.GPUHealthPolicy{}
 
-		if err := w.parent.Client.Get(ctx, key, current); err != nil {
+		if err := w.parent.Get(ctx, key, current); err != nil {
 			return err
 		}
 
 		// Update the policy Spec before the retry sees it.
 		current.Spec.MaxTemperatureCelsius = 60
 
-		if err := w.parent.Client.Update(ctx, current); err != nil {
+		if err := w.parent.Update(ctx, current); err != nil {
 			return err
 		}
 
 		return apierrors.NewConflict(
 			schema.GroupResource{
-				Group:    "gpu.hymio.dev",
+				Group:    testGroup,
 				Resource: "gpuhealthpolicies",
 			},
 			obj.GetName(),
@@ -249,9 +249,10 @@ func TestDay2SpecChangeRejectsStaleEvaluation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !result.Requeue {
+	if result.RequeueAfter != policyChangedRequeueAfter {
 		t.Fatalf(
-			"expected immediate Requeue after Spec change: %+v",
+			"expected a requeue after %s after the Spec change: %+v",
+			policyChangedRequeueAfter,
 			result,
 		)
 	}

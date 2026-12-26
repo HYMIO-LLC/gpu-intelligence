@@ -29,22 +29,22 @@ func TestPolicyMetricsReconcileAndDelete(t *testing.T) {
 	policy := &gpuv1alpha1.GPUHealthPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "metrics-test",
-			Namespace:  "default",
+			Namespace:  testNamespace,
 			Generation: 1,
 		},
 		Spec: gpuv1alpha1.GPUHealthPolicySpec{
 			NodeSelector: metav1.LabelSelector{
-				MatchLabels: map[string]string{"gpu-test": "enabled"},
+				MatchLabels: map[string]string{gpuTestName: enabledValue},
 			},
 			MaxTemperatureCelsius: 85,
-			Action:                "AlertOnly",
+			Action:                testAction,
 		},
 	}
 
 	node := &corev1.Node{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:   "gpu-node-1",
-			Labels: map[string]string{"gpu-test": "enabled"},
+			Name:   testNodeName,
+			Labels: map[string]string{gpuTestName: enabledValue},
 		},
 	}
 
@@ -65,7 +65,7 @@ func TestPolicyMetricsReconcileAndDelete(t *testing.T) {
 
 	key := types.NamespacedName{
 		Name:      "metrics-test",
-		Namespace: "default",
+		Namespace: testNamespace,
 	}
 	req := ctrl.Request{NamespacedName: key}
 
@@ -82,7 +82,7 @@ func TestPolicyMetricsReconcileAndDelete(t *testing.T) {
 
 	assertGauge(
 		"matched_nodes",
-		testutil.ToFloat64(metrics.matchedNodes.WithLabelValues("default", "metrics-test")),
+		testutil.ToFloat64(metrics.matchedNodes.WithLabelValues(testNamespace, "metrics-test")),
 		1,
 	)
 
@@ -90,13 +90,13 @@ func TestPolicyMetricsReconcileAndDelete(t *testing.T) {
 	// be reported as healthy.
 	assertGauge(
 		"healthy",
-		testutil.ToFloat64(metrics.healthy.WithLabelValues("default", "metrics-test")),
+		testutil.ToFloat64(metrics.healthy.WithLabelValues(testNamespace, "metrics-test")),
 		-1,
 	)
 
 	assertGauge(
 		"telemetry_available",
-		testutil.ToFloat64(metrics.telemetryAvailable.WithLabelValues("default", "metrics-test")),
+		testutil.ToFloat64(metrics.telemetryAvailable.WithLabelValues(testNamespace, "metrics-test")),
 		-1,
 	)
 
@@ -134,7 +134,7 @@ func TestPolicyMetricsSkipStaleGeneration(t *testing.T) {
 	policy := &gpuv1alpha1.GPUHealthPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "stale-policy",
-			Namespace:  "default",
+			Namespace:  testNamespace,
 			Generation: 2,
 		},
 		Status: gpuv1alpha1.GPUHealthPolicyStatus{
@@ -152,7 +152,7 @@ func TestPolicyMetricsSkipStaleGeneration(t *testing.T) {
 	metrics := NewPolicyMetrics(registry)
 
 	// Simulate an earlier successful generation before the Spec changes.
-	metrics.Set("default", "stale-policy", 1, 1, 2)
+	metrics.Set(testNamespace, "stale-policy", 1, 1, 2)
 
 	reconciler := &GPUHealthPolicyReconciler{
 		Client:  k8sClient,
@@ -163,7 +163,7 @@ func TestPolicyMetricsSkipStaleGeneration(t *testing.T) {
 	err := reconciler.publishPolicyMetrics(
 		ctx,
 		types.NamespacedName{
-			Namespace: "default",
+			Namespace: testNamespace,
 			Name:      "stale-policy",
 		},
 	)

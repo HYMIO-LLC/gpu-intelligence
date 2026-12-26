@@ -91,7 +91,7 @@ func TestPrometheusClientMemoryCapacityAbsent(t *testing.T) {
 			server := memoryServer(t, values, nil)
 
 			samples, err := NewPrometheusClient(server.URL).
-				FetchNode(context.Background(), "gpu-node-1")
+				FetchNode(context.Background(), testNodeName)
 			if err != nil {
 				t.Fatalf("FetchNode() unexpected error: %v", err)
 			}
@@ -125,7 +125,7 @@ func TestPrometheusClientMemoryCapacityOnlyGPU(t *testing.T) {
 	}, nil)
 
 	samples, err := NewPrometheusClient(server.URL).
-		FetchNode(context.Background(), "gpu-node-1")
+		FetchNode(context.Background(), testNodeName)
 	if err != nil {
 		t.Fatalf("FetchNode() unexpected error: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestPrometheusClientMemoryCapacityInvalidValue(t *testing.T) {
 			server := memoryServer(t, values, nil)
 
 			samples, err := NewPrometheusClient(server.URL).
-				FetchNode(context.Background(), "gpu-node-1")
+				FetchNode(context.Background(), testNodeName)
 			if err == nil {
 				t.Fatalf("FetchNode() = %+v, want error", samples)
 			}
@@ -195,7 +195,7 @@ func TestPrometheusClientMemoryCapacityQueryError(t *testing.T) {
 			})
 
 			_, err := NewPrometheusClient(server.URL).
-				FetchNode(context.Background(), "gpu-node-1")
+				FetchNode(context.Background(), testNodeName)
 			if err == nil {
 				t.Fatal("FetchNode() error = nil, want query error")
 			}
@@ -214,7 +214,7 @@ func TestPrometheusClientMemoryCapacityZero(t *testing.T) {
 	server := memoryServer(t, values, nil)
 
 	samples, err := NewPrometheusClient(server.URL).
-		FetchNode(context.Background(), "gpu-node-1")
+		FetchNode(context.Background(), testNodeName)
 	if err != nil {
 		t.Fatalf("FetchNode() unexpected error: %v", err)
 	}

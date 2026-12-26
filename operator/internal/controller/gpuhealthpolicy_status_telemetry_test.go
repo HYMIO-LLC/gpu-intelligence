@@ -24,8 +24,8 @@ func TestReconcileTelemetryConditions(t *testing.T) {
 		temp       float64
 		wantHealth metav1.ConditionStatus
 	}{
-		{"healthy", 68, metav1.ConditionTrue},
-		{"overheated", 95, metav1.ConditionFalse},
+		{"temperature within limit", 68, metav1.ConditionTrue},
+		{"temperature over limit", 95, metav1.ConditionFalse},
 	}
 
 	for _, tc := range cases {
@@ -41,26 +41,26 @@ func TestReconcileTelemetryConditions(t *testing.T) {
 
 			policy := &gpuv1alpha1.GPUHealthPolicy{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:       "gpu-test",
-					Namespace:  "default",
+					Name:       gpuTestName,
+					Namespace:  testNamespace,
 					Generation: 1,
 				},
 				Spec: gpuv1alpha1.GPUHealthPolicySpec{
 					NodeSelector: metav1.LabelSelector{
 						MatchLabels: map[string]string{
-							"gpu-test": "enabled",
+							gpuTestName: enabledValue,
 						},
 					},
 					MaxTemperatureCelsius: 80,
-					Action:                "AlertOnly",
+					Action:                testAction,
 				},
 			}
 
 			node := &corev1.Node{
 				ObjectMeta: metav1.ObjectMeta{
-					Name: "gpu-node-1",
+					Name: testNodeName,
 					Labels: map[string]string{
-						"gpu-test": "enabled",
+						gpuTestName: enabledValue,
 					},
 				},
 			}
@@ -76,10 +76,10 @@ func TestReconcileTelemetryConditions(t *testing.T) {
 				Scheme: scheme,
 				Telemetry: &fakeTelemetryClient{
 					data: map[string][]telemetry.Sample{
-						"gpu-node-1": {
+						testNodeName: {
 							{
-								NodeName: "gpu-node-1",
-								GPUUUID:  "GPU-001",
+								NodeName: testNodeName,
+								GPUUUID:  testGPUUUID,
 								TemperatureCelsius: &telemetry.Reading{
 									Value:      tc.temp,
 									ObservedAt: now,
@@ -93,14 +93,14 @@ func TestReconcileTelemetryConditions(t *testing.T) {
 
 			req := ctrl.Request{
 				NamespacedName: types.NamespacedName{
-					Namespace: "default",
-					Name:      "gpu-test",
+					Namespace: testNamespace,
+					Name:      gpuTestName,
 				},
 			}
 
 			ctx := context.Background()
 
-			for attempt := 0; attempt < 2; attempt++ {
+			for range 2 {
 				result, err := r.Reconcile(ctx, req)
 				if err != nil {
 					t.Fatal(err)

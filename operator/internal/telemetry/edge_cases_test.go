@@ -16,14 +16,14 @@ func TestSampleValidateEdgeCases(t *testing.T) {
 	}{
 		{
 			name:    "missing node name",
-			sample:  Sample{GPUUUID: "GPU-test-001"},
+			sample:  Sample{GPUUUID: testGPUUUID},
 			wantErr: true,
 		},
 		{
 			name: "infinite temperature",
 			sample: Sample{
-				NodeName: "gpu-node-1",
-				GPUUUID:  "GPU-test-001",
+				NodeName: testNodeName,
+				GPUUUID:  testGPUUUID,
 				TemperatureCelsius: &Reading{
 					Value: math.Inf(1), ObservedAt: now,
 				},
@@ -33,8 +33,8 @@ func TestSampleValidateEdgeCases(t *testing.T) {
 		{
 			name: "negative memory usage",
 			sample: Sample{
-				NodeName: "gpu-node-1",
-				GPUUUID:  "GPU-test-001",
+				NodeName: testNodeName,
+				GPUUUID:  testGPUUUID,
 				MemoryUsedMiB: &Reading{
 					Value: -1, ObservedAt: now,
 				},
@@ -44,8 +44,8 @@ func TestSampleValidateEdgeCases(t *testing.T) {
 		{
 			name: "negative utilization",
 			sample: Sample{
-				NodeName: "gpu-node-1",
-				GPUUUID:  "GPU-test-001",
+				NodeName: testNodeName,
+				GPUUUID:  testGPUUUID,
 				UtilizationPercent: &Reading{
 					Value: -1, ObservedAt: now,
 				},
@@ -55,8 +55,8 @@ func TestSampleValidateEdgeCases(t *testing.T) {
 		{
 			name: "100 percent utilization",
 			sample: Sample{
-				NodeName: "gpu-node-1",
-				GPUUUID:  "GPU-test-001",
+				NodeName: testNodeName,
+				GPUUUID:  testGPUUUID,
 				UtilizationPercent: &Reading{
 					Value: 100, ObservedAt: now,
 				},
@@ -65,8 +65,8 @@ func TestSampleValidateEdgeCases(t *testing.T) {
 		{
 			name: "absolute zero temperature",
 			sample: Sample{
-				NodeName: "gpu-node-1",
-				GPUUUID:  "GPU-test-001",
+				NodeName: testNodeName,
+				GPUUUID:  testGPUUUID,
 				TemperatureCelsius: &Reading{
 					Value: -273.15, ObservedAt: now,
 				},

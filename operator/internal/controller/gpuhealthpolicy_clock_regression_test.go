@@ -53,7 +53,7 @@ func TestTelemetryEvaluationUsesClockAfterFetch(t *testing.T) {
 	nodes := []corev1.Node{
 		{
 			ObjectMeta: metav1.ObjectMeta{
-				Name: "gpu-node-1",
+				Name: testNodeName,
 			},
 		},
 	}

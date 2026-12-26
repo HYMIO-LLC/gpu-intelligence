@@ -16,8 +16,8 @@ func TestPolicyTelemetryConditionReasons(t *testing.T) {
 
 	makeSample := func(temp float64) telemetry.Sample {
 		return telemetry.Sample{
-			NodeName: "node-1",
-			GPUUUID:  "GPU-001",
+			NodeName: nodeOne,
+			GPUUUID:  testGPUUUID,
 			TemperatureCelsius: &telemetry.Reading{
 				Value:      temp,
 				ObservedAt: now,
@@ -26,7 +26,7 @@ func TestPolicyTelemetryConditionReasons(t *testing.T) {
 	}
 
 	nodes := []corev1.Node{
-		{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}},
+		{ObjectMeta: metav1.ObjectMeta{Name: nodeOne}},
 	}
 
 	tests := []struct {
@@ -40,7 +40,7 @@ func TestPolicyTelemetryConditionReasons(t *testing.T) {
 		wantHealthReason    string
 	}{
 		{
-			name:                "healthy",
+			name:                "temperature within limit",
 			nodes:               nodes,
 			data:                []telemetry.Sample{makeSample(68)},
 			wantAvailable:       metav1.ConditionTrue,
@@ -49,7 +49,7 @@ func TestPolicyTelemetryConditionReasons(t *testing.T) {
 			wantHealthReason:    "TemperatureWithinLimit",
 		},
 		{
-			name:                "overheated",
+			name:                "temperature over limit",
 			nodes:               nodes,
 			data:                []telemetry.Sample{makeSample(95)},
 			wantAvailable:       metav1.ConditionTrue,
@@ -62,8 +62,8 @@ func TestPolicyTelemetryConditionReasons(t *testing.T) {
 			nodes:               nodes,
 			wantAvailable:       metav1.ConditionFalse,
 			wantHealth:          metav1.ConditionUnknown,
-			wantAvailableReason: "IncompleteNodeTelemetry",
-			wantHealthReason:    "IncompleteNodeTelemetry",
+			wantAvailableReason: reasonIncompleteNodeTelemetry,
+			wantHealthReason:    reasonIncompleteNodeTelemetry,
 		},
 		{
 			name:                "Prometheus query failure",
@@ -71,8 +71,8 @@ func TestPolicyTelemetryConditionReasons(t *testing.T) {
 			queryError:          errors.New("connection refused"),
 			wantAvailable:       metav1.ConditionFalse,
 			wantHealth:          metav1.ConditionUnknown,
-			wantAvailableReason: "IncompleteNodeTelemetry",
-			wantHealthReason:    "IncompleteNodeTelemetry",
+			wantAvailableReason: reasonIncompleteNodeTelemetry,
+			wantHealthReason:    reasonIncompleteNodeTelemetry,
 		},
 		{
 			name:                "no matched nodes",
@@ -88,12 +88,12 @@ func TestPolicyTelemetryConditionReasons(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fakeClient := &fakeTelemetryClient{
 				data: map[string][]telemetry.Sample{
-					"node-1": tt.data,
+					nodeOne: tt.data,
 				},
 				errors: map[string]error{},
 			}
 			if tt.queryError != nil {
-				fakeClient.errors["node-1"] = tt.queryError
+				fakeClient.errors[nodeOne] = tt.queryError
 			}
 
 			r := &GPUHealthPolicyReconciler{

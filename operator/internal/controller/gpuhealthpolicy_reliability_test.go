@@ -57,7 +57,7 @@ func (w *conflictStatusWriter) Patch(
 
 		return apierrors.NewConflict(
 			schema.GroupResource{
-				Group:    "gpu.hymio.dev",
+				Group:    testGroup,
 				Resource: "gpuhealthpolicies",
 			},
 			obj.GetName(),
@@ -95,16 +95,16 @@ var _ = Describe("GPUHealthPolicy Reliability", func() {
 		policy = &gpuv1alpha1.GPUHealthPolicy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "reliability-test-",
-				Namespace:    "default",
+				Namespace:    testNamespace,
 			},
 			Spec: gpuv1alpha1.GPUHealthPolicySpec{
 				NodeSelector: metav1.LabelSelector{
 					MatchLabels: map[string]string{
-						"hymio.dev/reliability-test": "enabled",
+						"hymio.dev/reliability-test": enabledValue,
 					},
 				},
 				MaxTemperatureCelsius: 85,
-				Action:                "AlertOnly",
+				Action:                testAction,
 			},
 		}
 

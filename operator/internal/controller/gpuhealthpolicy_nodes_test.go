@@ -31,7 +31,7 @@ var _ = Describe("GPUHealthPolicy Node Selection", func() {
 		policy := &gpuv1alpha1.GPUHealthPolicy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "matched-nodes-test-",
-				Namespace:    "default",
+				Namespace:    testNamespace,
 			},
 			Spec: gpuv1alpha1.GPUHealthPolicySpec{
 				NodeSelector: metav1.LabelSelector{
@@ -40,7 +40,7 @@ var _ = Describe("GPUHealthPolicy Node Selection", func() {
 					},
 				},
 				MaxTemperatureCelsius: 85,
-				Action:                "AlertOnly",
+				Action:                testAction,
 			},
 		}
 
@@ -74,8 +74,8 @@ var _ = Describe("GPUHealthPolicy Node Selection", func() {
 				ObjectMeta: metav1.ObjectMeta{
 					GenerateName: "matched-node-test-",
 					Labels: map[string]string{
-						selectorKey:   id,
-						"accelerator": accelerator,
+						selectorKey:      id,
+						acceleratorLabel: accelerator,
 					},
 				},
 			}
@@ -92,7 +92,7 @@ var _ = Describe("GPUHealthPolicy Node Selection", func() {
 		Expect(getPolicy().Status.MatchedNodes).To(Equal(int32(0)))
 
 		By("counting one matching Node")
-		createNode("nvidia", testID)
+		createNode(nvidiaAccelerator, testID)
 		runReconcile()
 		Expect(getPolicy().Status.MatchedNodes).To(Equal(int32(1)))
 
@@ -102,7 +102,7 @@ var _ = Describe("GPUHealthPolicy Node Selection", func() {
 		Expect(getPolicy().Status.MatchedNodes).To(Equal(int32(2)))
 
 		By("excluding Nodes with different labels")
-		createNode("nvidia", string(uuid.NewUUID()))
+		createNode(nvidiaAccelerator, string(uuid.NewUUID()))
 		runReconcile()
 		Expect(getPolicy().Status.MatchedNodes).To(Equal(int32(2)))
 
@@ -114,9 +114,9 @@ var _ = Describe("GPUHealthPolicy Node Selection", func() {
 			},
 			MatchExpressions: []metav1.LabelSelectorRequirement{
 				{
-					Key:      "accelerator",
+					Key:      acceleratorLabel,
 					Operator: metav1.LabelSelectorOpIn,
-					Values:   []string{"nvidia"},
+					Values:   []string{nvidiaAccelerator},
 				},
 			},
 		}
@@ -138,7 +138,7 @@ var _ = Describe("GPUHealthPolicy Node Selection", func() {
 		Expect(finalPolicy.ResourceVersion).
 			To(Equal(resourceVersion))
 
-		fmt.Fprintf(
+		_, _ = fmt.Fprintf(
 			GinkgoWriter,
 			"Node selector reconciliation passed for policy %s\n",
 			policy.Name,

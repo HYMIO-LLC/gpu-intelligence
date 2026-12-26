@@ -21,41 +21,23 @@ func TestPrometheusClientMultipleGPUs(t *testing.T) {
 			}
 
 			metric := r.URL.Query().Get("query")
-			result := []any{}
+			result := make([]any, 0, 3)
 
-			for i, uuid := range []string{"GPU-002", "GPU-001"} {
-				result = append(result, map[string]any{
-					"metric": map[string]string{
-						"node": "gpu-node-1",
-						"UUID": uuid,
-					},
-					"value": []any{1793159780.125, values[metric][i]},
-				})
+			for i, uuid := range []string{gpu002, gpu001} {
+				result = append(result, vectorSample(windowNode, uuid, values[metric][i]))
 			}
 
 			// Another Node should not appear in FetchNode results.
-			result = append(result, map[string]any{
-				"metric": map[string]string{
-					"node": "gpu-node-2",
-					"UUID": "GPU-OTHER",
-				},
-				"value": []any{1793159780.125, "50"},
-			})
+			result = append(result, vectorSample("gpu-node-2", "GPU-OTHER", "50"))
 
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "success",
-				"data": map[string]any{
-					"resultType": "vector",
-					"result":     result,
-				},
-			})
+			writeVector(w, result)
 		},
 	))
 	defer server.Close()
 
 	client := NewPrometheusClient(server.URL)
 	samples, err := client.FetchNode(
-		context.Background(), "gpu-node-1",
+		context.Background(), windowNode,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -66,8 +48,8 @@ func TestPrometheusClientMultipleGPUs(t *testing.T) {
 	}
 
 	// Results must be ordered deterministically by GPU UUID.
-	if samples[0].GPUUUID != "GPU-001" ||
-		samples[1].GPUUUID != "GPU-002" {
+	if samples[0].GPUUUID != gpu001 ||
+		samples[1].GPUUUID != gpu002 {
 		t.Fatalf("unexpected GPU ordering: %+v", samples)
 	}
 
@@ -85,32 +67,18 @@ func TestPrometheusClientMultipleGPUs(t *testing.T) {
 func TestPrometheusClientMissingMetric(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
-			metric := r.URL.Query().Get("query")
-			result := []any{}
-
-			if metric == MetricTemperature {
-				result = append(result, map[string]any{
-					"metric": map[string]string{
-						"node": "gpu-node-1",
-						"UUID": "GPU-001",
-					},
-					"value": []any{1793159780.125, "68"},
-				})
+			var result []any
+			if r.URL.Query().Get("query") == MetricTemperature {
+				result = append(result, vectorSample(windowNode, gpu001, "68"))
 			}
 
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "success",
-				"data": map[string]any{
-					"resultType": "vector",
-					"result":     result,
-				},
-			})
+			writeVector(w, result)
 		},
 	))
 	defer server.Close()
 
 	samples, err := NewPrometheusClient(server.URL).
-		FetchNode(context.Background(), "gpu-node-1")
+		FetchNode(context.Background(), windowNode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +105,7 @@ func TestPrometheusClientMalformedJSON(t *testing.T) {
 	defer server.Close()
 
 	_, err := NewPrometheusClient(server.URL).
-		FetchNode(context.Background(), "gpu-node-1")
+		FetchNode(context.Background(), windowNode)
 
 	if err == nil {
 		t.Fatal("expected JSON parsing error")
@@ -147,27 +115,13 @@ func TestPrometheusClientMalformedJSON(t *testing.T) {
 func TestPrometheusClientInvalidValue(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "success",
-				"data": map[string]any{
-					"resultType": "vector",
-					"result": []any{
-						map[string]any{
-							"metric": map[string]string{
-								"node": "gpu-node-1",
-								"UUID": "GPU-001",
-							},
-							"value": []any{1793159780.125, "NaN"},
-						},
-					},
-				},
-			})
+			writeVector(w, []any{vectorSample(windowNode, gpu001, "NaN")})
 		},
 	))
 	defer server.Close()
 
 	_, err := NewPrometheusClient(server.URL).
-		FetchNode(context.Background(), "gpu-node-1")
+		FetchNode(context.Background(), windowNode)
 
 	if err == nil {
 		t.Fatal("expected invalid metric value error")
@@ -188,9 +142,29 @@ func TestPrometheusClientCancelledContext(t *testing.T) {
 	defer cancel()
 
 	_, err := NewPrometheusClient(server.URL).
-		FetchNode(ctx, "gpu-node-1")
+		FetchNode(ctx, windowNode)
 
 	if err == nil {
 		t.Fatal("expected context timeout error")
 	}
+}
+
+// vectorSample is one series of an instant-vector result, stamped with a
+// fixed scrape time.
+func vectorSample(node, uuid, value string) map[string]any {
+	return map[string]any{
+		"metric": map[string]string{"node": node, "UUID": uuid},
+		"value":  []any{1793159780.125, value},
+	}
+}
+
+// writeVector writes a successful instant-vector query response.
+func writeVector(w http.ResponseWriter, result []any) {
+	if result == nil {
+		result = []any{}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status": "success",
+		"data":   map[string]any{"resultType": "vector", "result": result},
+	})
 }

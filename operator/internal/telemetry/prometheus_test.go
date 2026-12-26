@@ -29,7 +29,7 @@ func TestPrometheusClientFetchNode(t *testing.T) {
 
 			w.Header().Set("Content-Type", "application/json")
 
-			fmt.Fprintf(w, `{
+			_, _ = fmt.Fprintf(w, `{
                 "status": "success",
                 "data": {
                     "resultType": "vector",
@@ -48,7 +48,7 @@ func TestPrometheusClientFetchNode(t *testing.T) {
 
 	client := NewPrometheusClient(server.URL)
 
-	samples, err := client.FetchNode(context.Background(), "gpu-node-1")
+	samples, err := client.FetchNode(context.Background(), testNodeName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestPrometheusClientFetchNode(t *testing.T) {
 
 	s := samples[0]
 
-	if s.GPUUUID != "GPU-test-001" ||
+	if s.GPUUUID != testGPUUUID ||
 		s.TemperatureCelsius == nil ||
 		s.UtilizationPercent == nil ||
 		s.MemoryUsedMiB == nil ||
@@ -91,7 +91,7 @@ func TestPrometheusClientHTTPError(t *testing.T) {
 
 	client := NewPrometheusClient(server.URL)
 
-	_, err := client.FetchNode(context.Background(), "gpu-node-1")
+	_, err := client.FetchNode(context.Background(), testNodeName)
 
 	if err == nil {
 		t.Fatal("expected HTTP error")
@@ -101,7 +101,7 @@ func TestPrometheusClientHTTPError(t *testing.T) {
 func TestPrometheusClientEmptyVector(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, `{
+			_, _ = fmt.Fprint(w, `{
                 "status":"success",
                 "data":{"resultType":"vector","result":[]}
             }`)
@@ -111,7 +111,7 @@ func TestPrometheusClientEmptyVector(t *testing.T) {
 
 	client := NewPrometheusClient(server.URL)
 
-	samples, err := client.FetchNode(context.Background(), "gpu-node-1")
+	samples, err := client.FetchNode(context.Background(), testNodeName)
 	if err != nil {
 		t.Fatal(err)
 	}

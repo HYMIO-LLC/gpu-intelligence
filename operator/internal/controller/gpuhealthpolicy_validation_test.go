@@ -39,30 +39,30 @@ var _ = Describe("GPUHealthPolicy CRD Validation", func() {
 		testCtx = context.Background()
 
 		policy = &unstructured.Unstructured{
-			Object: map[string]interface{}{
+			Object: map[string]any{
 				"apiVersion": "gpu.hymio.dev/v1alpha1",
 				"kind":       "GPUHealthPolicy",
-				"metadata": map[string]interface{}{
-					"namespace": "default",
+				"metadata": map[string]any{
+					"namespace": testNamespace,
 					"name": fmt.Sprintf(
 						"validation-%d",
 						GinkgoRandomSeed()+int64(GinkgoParallelProcess()),
 					),
 				},
-				"spec": map[string]interface{}{
-					"nodeSelector": map[string]interface{}{
-						"matchLabels": map[string]interface{}{
-							"accelerator": "nvidia",
+				"spec": map[string]any{
+					"nodeSelector": map[string]any{
+						"matchLabels": map[string]any{
+							acceleratorLabel: nvidiaAccelerator,
 						},
 					},
 					"maxTemperatureCelsius": int64(85),
-					"action":                "AlertOnly",
+					"action":                testAction,
 				},
 			},
 		}
 
 		policy.SetGroupVersionKind(schema.GroupVersionKind{
-			Group:   "gpu.hymio.dev",
+			Group:   testGroup,
 			Version: "v1alpha1",
 			Kind:    "GPUHealthPolicy",
 		})
@@ -84,8 +84,8 @@ var _ = Describe("GPUHealthPolicy CRD Validation", func() {
 	})
 
 	DescribeTable("rejects invalid policy specifications",
-		func(modify func(map[string]interface{}), expectedField string) {
-			spec := policy.Object["spec"].(map[string]interface{})
+		func(modify func(map[string]any), expectedField string) {
+			spec := policy.Object["spec"].(map[string]any)
 			modify(spec)
 
 			err := k8sClient.Create(testCtx, policy)
@@ -96,42 +96,42 @@ var _ = Describe("GPUHealthPolicy CRD Validation", func() {
 		},
 
 		Entry("rejects temperature below minimum",
-			func(spec map[string]interface{}) {
+			func(spec map[string]any) {
 				spec["maxTemperatureCelsius"] = int64(0)
 			},
 			"spec.maxTemperatureCelsius",
 		),
 
 		Entry("rejects temperature above maximum",
-			func(spec map[string]interface{}) {
+			func(spec map[string]any) {
 				spec["maxTemperatureCelsius"] = int64(121)
 			},
 			"spec.maxTemperatureCelsius",
 		),
 
 		Entry("rejects unsupported action",
-			func(spec map[string]interface{}) {
+			func(spec map[string]any) {
 				spec["action"] = "Reboot"
 			},
 			"spec.action",
 		),
 
 		Entry("rejects missing action",
-			func(spec map[string]interface{}) {
+			func(spec map[string]any) {
 				delete(spec, "action")
 			},
 			"spec.action",
 		),
 
 		Entry("rejects missing temperature",
-			func(spec map[string]interface{}) {
+			func(spec map[string]any) {
 				delete(spec, "maxTemperatureCelsius")
 			},
 			"spec.maxTemperatureCelsius",
 		),
 
 		Entry("rejects missing node selector",
-			func(spec map[string]interface{}) {
+			func(spec map[string]any) {
 				delete(spec, "nodeSelector")
 			},
 			"spec.nodeSelector",
@@ -139,7 +139,7 @@ var _ = Describe("GPUHealthPolicy CRD Validation", func() {
 	)
 
 	It("accepts valid temperature boundaries", func() {
-		spec := policy.Object["spec"].(map[string]interface{})
+		spec := policy.Object["spec"].(map[string]any)
 
 		spec["maxTemperatureCelsius"] = int64(1)
 		Expect(k8sClient.Create(testCtx, policy)).To(Succeed())

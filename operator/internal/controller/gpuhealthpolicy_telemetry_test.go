@@ -56,52 +56,52 @@ func TestPolicyTelemetryEvaluation(t *testing.T) {
 	}{
 		{
 			name:  "single healthy node",
-			nodes: []corev1.Node{node("node-1")},
+			nodes: []corev1.Node{node(nodeOne)},
 			data: map[string][]telemetry.Sample{
-				"node-1": {sample("node-1", "GPU-001", 68)},
+				nodeOne: {sample(nodeOne, testGPUUUID, 68)},
 			},
 			wantAvailable: metav1.ConditionTrue,
 			wantHealth:    metav1.ConditionTrue,
 		},
 		{
 			name:  "single overheated node",
-			nodes: []corev1.Node{node("node-1")},
+			nodes: []corev1.Node{node(nodeOne)},
 			data: map[string][]telemetry.Sample{
-				"node-1": {sample("node-1", "GPU-001", 95)},
+				nodeOne: {sample(nodeOne, testGPUUUID, 95)},
 			},
 			wantAvailable: metav1.ConditionTrue,
 			wantHealth:    metav1.ConditionFalse,
 		},
 		{
 			name:  "two healthy nodes",
-			nodes: []corev1.Node{node("node-1"), node("node-2")},
+			nodes: []corev1.Node{node(nodeOne), node(nodeTwo)},
 			data: map[string][]telemetry.Sample{
-				"node-1": {sample("node-1", "GPU-001", 68)},
-				"node-2": {sample("node-2", "GPU-002", 75)},
+				nodeOne: {sample(nodeOne, testGPUUUID, 68)},
+				nodeTwo: {sample(nodeTwo, "GPU-002", 75)},
 			},
 			wantAvailable: metav1.ConditionTrue,
 			wantHealth:    metav1.ConditionTrue,
 		},
 		{
 			name:  "healthy node and failed node",
-			nodes: []corev1.Node{node("node-1"), node("node-2")},
+			nodes: []corev1.Node{node(nodeOne), node(nodeTwo)},
 			data: map[string][]telemetry.Sample{
-				"node-1": {sample("node-1", "GPU-001", 68)},
+				nodeOne: {sample(nodeOne, testGPUUUID, 68)},
 			},
 			errors: map[string]error{
-				"node-2": errors.New("Prometheus unavailable"),
+				nodeTwo: errors.New("Prometheus unavailable"),
 			},
 			wantAvailable: metav1.ConditionFalse,
 			wantHealth:    metav1.ConditionUnknown,
 		},
 		{
 			name:  "overheated node and failed node",
-			nodes: []corev1.Node{node("node-1"), node("node-2")},
+			nodes: []corev1.Node{node(nodeOne), node(nodeTwo)},
 			data: map[string][]telemetry.Sample{
-				"node-1": {sample("node-1", "GPU-001", 95)},
+				nodeOne: {sample(nodeOne, testGPUUUID, 95)},
 			},
 			errors: map[string]error{
-				"node-2": errors.New("Prometheus unavailable"),
+				nodeTwo: errors.New("Prometheus unavailable"),
 			},
 			wantAvailable: metav1.ConditionFalse,
 			wantHealth:    metav1.ConditionFalse,
@@ -114,7 +114,7 @@ func TestPolicyTelemetryEvaluation(t *testing.T) {
 		},
 		{
 			name:          "node with empty telemetry",
-			nodes:         []corev1.Node{node("node-1")},
+			nodes:         []corev1.Node{node(nodeOne)},
 			wantAvailable: metav1.ConditionFalse,
 			wantHealth:    metav1.ConditionUnknown,
 		},

@@ -83,7 +83,7 @@ func (c *PrometheusClient) query(
 ) (map[string]Reading, error) {
 
 	if c.BaseURL == "" {
-		return nil, fmt.Errorf("Prometheus URL is required")
+		return nil, fmt.Errorf("Prometheus URL is required") //nolint:staticcheck // Prometheus is a proper noun
 	}
 
 	endpoint, err := url.Parse(c.BaseURL + "/api/v1/query")
@@ -112,12 +112,12 @@ func (c *PrometheusClient) query(
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("Prometheus request failed: %w", err)
+		return nil, fmt.Errorf("Prometheus request failed: %w", err) //nolint:staticcheck // Prometheus is a proper noun
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf(
+		return nil, fmt.Errorf( //nolint:staticcheck // Prometheus is a proper noun
 			"Prometheus returned HTTP %d", resp.StatusCode,
 		)
 	}
@@ -129,7 +129,7 @@ func (c *PrometheusClient) query(
 	}
 
 	if result.Status != "success" {
-		return nil, fmt.Errorf(
+		return nil, fmt.Errorf( //nolint:staticcheck // Prometheus is a proper noun
 			"Prometheus query error (%s): %s",
 			result.ErrorType, result.Error,
 		)

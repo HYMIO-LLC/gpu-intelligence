@@ -14,7 +14,7 @@ func TestEvaluateTemperatures(t *testing.T) {
 		observedAt time.Time,
 	) Sample {
 		return Sample{
-			NodeName: "gpu-node-1",
+			NodeName: testNodeName,
 			GPUUUID:  uuid,
 			TemperatureCelsius: &Reading{
 				Value:      temp,
@@ -33,7 +33,7 @@ func TestEvaluateTemperatures(t *testing.T) {
 		{
 			name: "healthy GPU",
 			samples: []Sample{
-				makeSample("GPU-001", 68, now),
+				makeSample(gpu001, 68, now),
 			},
 			wantHealth:    HealthHealthy,
 			wantAvailable: true,
@@ -41,7 +41,7 @@ func TestEvaluateTemperatures(t *testing.T) {
 		{
 			name: "overheated GPU",
 			samples: []Sample{
-				makeSample("GPU-001", 90, now),
+				makeSample(gpu001, 90, now),
 			},
 			wantHealth:    HealthUnhealthy,
 			wantAvailable: true,
@@ -50,7 +50,7 @@ func TestEvaluateTemperatures(t *testing.T) {
 		{
 			name: "temperature equals threshold",
 			samples: []Sample{
-				makeSample("GPU-001", 80, now),
+				makeSample(gpu001, 80, now),
 			},
 			wantHealth:    HealthHealthy,
 			wantAvailable: true,
@@ -64,8 +64,8 @@ func TestEvaluateTemperatures(t *testing.T) {
 			name: "missing temperature",
 			samples: []Sample{
 				{
-					NodeName: "gpu-node-1",
-					GPUUUID:  "GPU-001",
+					NodeName: testNodeName,
+					GPUUUID:  gpu001,
 				},
 			},
 			wantHealth: HealthUnknown,
@@ -74,7 +74,7 @@ func TestEvaluateTemperatures(t *testing.T) {
 			name: "stale telemetry",
 			samples: []Sample{
 				makeSample(
-					"GPU-001",
+					gpu001,
 					68,
 					now.Add(-3*time.Minute),
 				),
@@ -85,7 +85,7 @@ func TestEvaluateTemperatures(t *testing.T) {
 			name: "future timestamp",
 			samples: []Sample{
 				makeSample(
-					"GPU-001",
+					gpu001,
 					68,
 					now.Add(time.Minute),
 				),
@@ -95,8 +95,8 @@ func TestEvaluateTemperatures(t *testing.T) {
 		{
 			name: "multiple healthy GPUs",
 			samples: []Sample{
-				makeSample("GPU-001", 68, now),
-				makeSample("GPU-002", 75, now),
+				makeSample(gpu001, 68, now),
+				makeSample(gpu002, 75, now),
 			},
 			wantHealth:    HealthHealthy,
 			wantAvailable: true,
@@ -104,10 +104,10 @@ func TestEvaluateTemperatures(t *testing.T) {
 		{
 			name: "overheated plus missing",
 			samples: []Sample{
-				makeSample("GPU-001", 95, now),
+				makeSample(gpu001, 95, now),
 				{
-					NodeName: "gpu-node-1",
-					GPUUUID:  "GPU-002",
+					NodeName: testNodeName,
+					GPUUUID:  gpu002,
 				},
 			},
 			wantHealth:    HealthUnhealthy,

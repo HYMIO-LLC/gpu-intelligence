@@ -17,8 +17,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "valid GPU telemetry",
 			sample: Sample{
-				NodeName:           "gpu-node-1",
-				GPUUUID:            "GPU-test-001",
+				NodeName:           testNodeName,
+				GPUUUID:            testGPUUUID,
 				TemperatureCelsius: &Reading{Value: 68, ObservedAt: now},
 				UtilizationPercent: &Reading{Value: 72, ObservedAt: now},
 				MemoryUsedMiB:      &Reading{Value: 4096, ObservedAt: now},
@@ -27,23 +27,23 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "missing metrics are allowed",
 			sample: Sample{
-				NodeName: "gpu-node-1",
-				GPUUUID:  "GPU-test-001",
+				NodeName: testNodeName,
+				GPUUUID:  testGPUUUID,
 			},
 		},
 		{
 			name: "zero utilization is valid",
 			sample: Sample{
-				NodeName:           "gpu-node-1",
-				GPUUUID:            "GPU-test-001",
+				NodeName:           testNodeName,
+				GPUUUID:            testGPUUUID,
 				UtilizationPercent: &Reading{Value: 0, ObservedAt: now},
 			},
 		},
 		{
 			name: "utilization above 100 is invalid",
 			sample: Sample{
-				NodeName:           "gpu-node-1",
-				GPUUUID:            "GPU-test-001",
+				NodeName:           testNodeName,
+				GPUUUID:            testGPUUUID,
 				UtilizationPercent: &Reading{Value: 101, ObservedAt: now},
 			},
 			wantErr: true,
@@ -51,8 +51,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "NaN is invalid",
 			sample: Sample{
-				NodeName:           "gpu-node-1",
-				GPUUUID:            "GPU-test-001",
+				NodeName:           testNodeName,
+				GPUUUID:            testGPUUUID,
 				TemperatureCelsius: &Reading{Value: math.NaN(), ObservedAt: now},
 			},
 			wantErr: true,
@@ -60,8 +60,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "missing timestamp is invalid",
 			sample: Sample{
-				NodeName:      "gpu-node-1",
-				GPUUUID:       "GPU-test-001",
+				NodeName:      testNodeName,
+				GPUUUID:       testGPUUUID,
 				MemoryUsedMiB: &Reading{Value: 2048},
 			},
 			wantErr: true,
@@ -69,8 +69,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "valid free and reserved memory",
 			sample: Sample{
-				NodeName:          "gpu-node-1",
-				GPUUUID:           "GPU-test-001",
+				NodeName:          testNodeName,
+				GPUUUID:           testGPUUUID,
 				MemoryFreeMiB:     &Reading{Value: 19968, ObservedAt: now},
 				MemoryReservedMiB: &Reading{Value: 512, ObservedAt: now},
 			},
@@ -78,16 +78,16 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "zero free memory is valid",
 			sample: Sample{
-				NodeName:      "gpu-node-1",
-				GPUUUID:       "GPU-test-001",
+				NodeName:      testNodeName,
+				GPUUUID:       testGPUUUID,
 				MemoryFreeMiB: &Reading{Value: 0, ObservedAt: now},
 			},
 		},
 		{
 			name: "negative free memory is invalid",
 			sample: Sample{
-				NodeName:      "gpu-node-1",
-				GPUUUID:       "GPU-test-001",
+				NodeName:      testNodeName,
+				GPUUUID:       testGPUUUID,
 				MemoryFreeMiB: &Reading{Value: -1, ObservedAt: now},
 			},
 			wantErr: true,
@@ -95,8 +95,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "infinite free memory is invalid",
 			sample: Sample{
-				NodeName:      "gpu-node-1",
-				GPUUUID:       "GPU-test-001",
+				NodeName:      testNodeName,
+				GPUUUID:       testGPUUUID,
 				MemoryFreeMiB: &Reading{Value: math.Inf(1), ObservedAt: now},
 			},
 			wantErr: true,
@@ -104,8 +104,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "free memory without timestamp is invalid",
 			sample: Sample{
-				NodeName:      "gpu-node-1",
-				GPUUUID:       "GPU-test-001",
+				NodeName:      testNodeName,
+				GPUUUID:       testGPUUUID,
 				MemoryFreeMiB: &Reading{Value: 1024},
 			},
 			wantErr: true,
@@ -113,8 +113,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "NaN reserved memory is invalid",
 			sample: Sample{
-				NodeName:          "gpu-node-1",
-				GPUUUID:           "GPU-test-001",
+				NodeName:          testNodeName,
+				GPUUUID:           testGPUUUID,
 				MemoryReservedMiB: &Reading{Value: math.NaN(), ObservedAt: now},
 			},
 			wantErr: true,
@@ -122,8 +122,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "negative reserved memory is invalid",
 			sample: Sample{
-				NodeName:          "gpu-node-1",
-				GPUUUID:           "GPU-test-001",
+				NodeName:          testNodeName,
+				GPUUUID:           testGPUUUID,
 				MemoryReservedMiB: &Reading{Value: -512, ObservedAt: now},
 			},
 			wantErr: true,
@@ -131,8 +131,8 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "reserved memory without timestamp is invalid",
 			sample: Sample{
-				NodeName:          "gpu-node-1",
-				GPUUUID:           "GPU-test-001",
+				NodeName:          testNodeName,
+				GPUUUID:           testGPUUUID,
 				MemoryReservedMiB: &Reading{Value: 512},
 			},
 			wantErr: true,
@@ -140,7 +140,7 @@ func TestSampleValidate(t *testing.T) {
 		{
 			name: "missing GPU UUID",
 			sample: Sample{
-				NodeName: "gpu-node-1",
+				NodeName: testNodeName,
 			},
 			wantErr: true,
 		},

@@ -38,6 +38,11 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
+// policyChangedRequeueAfter is the retry delay when the policy changed
+// during an evaluation. The spec update also triggers a reconcile through
+// the watch, so this is only a fallback.
+const policyChangedRequeueAfter = time.Second
+
 // GPUHealthPolicyReconciler reconciles a GPUHealthPolicy object.
 type GPUHealthPolicyReconciler struct {
 	client.Client
@@ -201,7 +206,7 @@ func (r *GPUHealthPolicyReconciler) Reconcile(
 			"name", req.Name,
 			"namespace", req.Namespace,
 		)
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: policyChangedRequeueAfter}, nil
 	}
 
 	if err != nil {

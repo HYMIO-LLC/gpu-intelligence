@@ -60,11 +60,11 @@ var _ = Describe("GPUHealthPolicy Status Reconciliation", func() {
 			Spec: gpuv1alpha1.GPUHealthPolicySpec{
 				NodeSelector: metav1.LabelSelector{
 					MatchLabels: map[string]string{
-						"accelerator": "nvidia",
+						acceleratorLabel: nvidiaAccelerator,
 					},
 				},
 				MaxTemperatureCelsius: 85,
-				Action:                "AlertOnly",
+				Action:                testAction,
 			},
 		}
 

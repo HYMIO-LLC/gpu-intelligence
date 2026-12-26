@@ -21,7 +21,7 @@ func TestPrometheusFetchNodeOverallTimeout(t *testing.T) {
 			time.Sleep(80 * time.Millisecond)
 
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{
+			_, _ = fmt.Fprint(w, `{
 				"status":"success",
 				"data":{"resultType":"vector","result":[]}
 			}`)
@@ -40,7 +40,7 @@ func TestPrometheusFetchNodeOverallTimeout(t *testing.T) {
 
 	_, err := client.FetchNode(
 		context.Background(),
-		"gpu-node-1",
+		testNodeName,
 	)
 
 	elapsed := time.Since(start)
@@ -75,7 +75,7 @@ func TestPrometheusFetchNodeWithinBudget(t *testing.T) {
 			requests.Add(1)
 
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{
+			_, _ = fmt.Fprint(w, `{
 				"status":"success",
 				"data":{"resultType":"vector","result":[]}
 			}`)
@@ -88,7 +88,7 @@ func TestPrometheusFetchNodeWithinBudget(t *testing.T) {
 
 	samples, err := client.FetchNode(
 		context.Background(),
-		"gpu-node-1",
+		testNodeName,
 	)
 
 	if err != nil {
